@@ -70,8 +70,8 @@ The phone app signs in like the desktop app: it needs a **Desktop app** OAuth cl
 
 ### Option 1 — Transfer from your computer (easiest)
 If you already use the app or AI assistant on your computer:
-- In the computer app: go to **More → Settings → Calendar Notifications & Google Sync** and click **Copy for Android** (or use **Settings → Export Credentials**).
-- Send the copied text or credentials file to your phone (via email, Signal, notes, etc.).
+- In the computer app: go to **More → Settings → Calendar Notifications & Google Sync** and click **Copy for Android** (or, easier: **Settings → Credentials file → Save credentials file**, then on the phone **Load credentials file** and pick it).
+- Send the copied text or the `.adhdkeys` file to your phone (Drive, USB, Signal…). The file is plain unless you set a passphrase, so keep it private and delete it after use.
 - In the Android app: paste it directly into the **Client ID** box: both the Client ID and Secret are extracted automatically. Tap **Save**.
 
 ### Option 2 — Set up manually

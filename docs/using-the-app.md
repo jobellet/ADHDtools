@@ -157,3 +157,7 @@ To see everything again, turn on **Settings → General → Show all options**.
 ---
 
 [← Back to README](../README.md)
+
+## Moving your keys to a new device
+
+**Settings → Credentials file:** press **Save credentials file** on a device that already works, then **Load credentials file** in the app on the new device. Optionally lock the file with a passphrase under *More options*. The file contains your secrets: never commit or share it.

@@ -42,3 +42,7 @@ gcal-*.json
 
 /dist-ios
 /ios/web
+
+# Credentials exports (secrets)
+*.adhdkeys
+adhd-keys-*

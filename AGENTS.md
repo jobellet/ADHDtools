@@ -121,7 +121,7 @@ arrive after a classic script: listen to `schedulerReady`.
 | `AppCapabilities` | `shell/capabilities.js` | `get()`, `refresh()` |
 | `GoogleAuth` | `services/google-auth.js` | OAuth tokens for Google APIs |
 | `DriveSync` | `services/drive-sync.js` | Google Drive backup/restore |
-| `CredentialsSync` | `services/credentials-sync.js` | Encrypted export of keys |
+| `CredentialsSync` | `services/credentials-sync.js` | One-click save/load of a `.adhdkeys` credentials file (optional passphrase) |
 | `CrossTool` | `services/cross-tool-interaction.js` | Send a task to another tool |
 | `RoutinePlayer` | `features/routine/routine.js` | `start(id)`, `show()`, `edit(id)`, `getState()`, `isRunning()` |
 | `DayPlanner` | `features/planner/day-planner.js` | `rerender()`, `scrollToCurrent()` |
