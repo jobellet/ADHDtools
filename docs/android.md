@@ -68,11 +68,24 @@ the old one. Your tasks, routines and Google connection stay.
 The phone app signs in like the desktop app: it needs a **Desktop app** OAuth client (ID and secret).
 *(Important: A "Web application" or "Android" client ID type from Google Cloud Console will not work with loopback redirect and will return "Error 401: invalid_client — The OAuth client was not found".)*
 
-### Option 1 — Transfer from your computer (easiest)
-If you already use the app or AI assistant on your computer:
-- In the computer app: go to **More → Settings → Calendar Notifications & Google Sync** and click **Copy for Android** (or, easier: **Settings → Credentials file → Save credentials file**, then on the phone **Load credentials file** and pick it).
-- Send the copied text or the `.adhdkeys` file to your phone (Drive, USB, Signal…). The file is plain unless you set a passphrase, so keep it private and delete it after use.
-- In the Android app: paste it directly into the **Client ID** box: both the Client ID and Secret are extracted automatically. Tap **Save**.
+### Option 1 — One file from your computer (easiest)
+The browser and the phone app use **two different Google clients**: the browser a "Web application"
+Client ID, the phone app a "Desktop app" client (ID + secret). One `.adhdkeys` file can hold both, and
+each app takes the one it needs. Make it on the computer, where the Desktop client already is:
+
+- **With the command line** (you set up the AI assistant, so `~/.config/adhd-tools-mcp/credentials.json` exists):
+  `npm run keys:file` (add `-- --web <your web Client ID>` to use the same file in a browser too).
+- **Or in the desktop app:** **More → Settings → Credentials file → Save credentials file**. It adds the
+  Desktop client of the AI assistant setup by itself.
+
+Send the file to your phone (Drive, cable, Signal…). In the Android app: **More → Settings → Credentials file →
+Load credentials file**, pick it, then **Connect & Sync**. You can also first open the file in the phone's browser
+and save it again from there: once a device has seen both clients, every file it saves keeps both.
+
+A file saved in a browser that never saw the Desktop client has only the web Client ID. The Android app then says
+so and keeps its current client: make the file on the computer as above. The file is not locked unless you set a
+passphrase (*More options*): keep it private and delete it after use. Google refresh tokens are never in the file:
+each device signs in once.
 
 ### Option 2 — Set up manually
 1. If you set up the AI assistant ([mcp.md](mcp.md)), you already have credentials in `~/.config/adhd-tools-mcp/credentials.json`. Otherwise create one:

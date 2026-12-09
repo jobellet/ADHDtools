@@ -99,7 +99,7 @@ describe('GoogleAuth & CredentialsSync', () => {
     assert.equal(sandbox.window.GoogleAuth.getClientSecret(), 'GOCSPX-savedSecret');
   });
 
-  it('collectCredentials in CredentialsSync bundles GoogleAuth credentials when localStorage is empty', async () => {
+  it('the credentials file carries the desktop client (GoogleAuth) when localStorage is empty', async () => {
     const sandbox = setupSandbox(true, {
       clientId: '534266942252-export.apps.googleusercontent.com',
       clientSecret: 'GOCSPX-exportSecret',
@@ -110,9 +110,9 @@ describe('GoogleAuth & CredentialsSync', () => {
     runInNewContext(credsSyncCode, sandbox);
 
     assert.ok(sandbox.window.CredentialsSync, 'CredentialsSync is defined');
-    const creds = sandbox.window.CredentialsSync.collectCredentials();
-    assert.equal(creds.gcalClientId, '534266942252-export.apps.googleusercontent.com');
-    assert.equal(creds.gcalClientSecret, 'GOCSPX-exportSecret');
+    const google = sandbox.window.CredentialsSync.collectGoogle();
+    assert.equal(google.native.clientId, '534266942252-export.apps.googleusercontent.com');
+    assert.equal(google.native.clientSecret, 'GOCSPX-exportSecret');
   });
 });
 

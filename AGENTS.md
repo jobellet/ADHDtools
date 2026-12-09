@@ -55,6 +55,7 @@ npm run mcp:check                   # test a user's MCP setup end to end (prints
 npm run desktop:install             # build + install into /Applications (macOS) or Start Menu (Windows)
 npm run desktop:build               # native app (Tauri/Rust in src-tauri/); `npm run desktop` = dev window. Web assets are copied by scripts/prepare-desktop.cjs
 npm run android:build               # Android APK in dist-android/ (needs the Android SDK; guide: docs/android.md); android:install = + adb install
+npm run keys:file                   # .adhdkeys file with the Desktop Google client of this computer, to load in the Android/iOS app
 npm run ios:build                   # iOS IPA in dist-ios/ (needs macOS + Xcode; guide: docs/ios.md); ios:prepare = copy the web files into ios/web/
 ```
 `npm run test:ui` needs Chromium once: `npx playwright install chromium` (skip it where Playwright
@@ -147,7 +148,7 @@ After changing tasks, dispatch `dataChanged` on `EventBus` **and** `scheduleNeed
 | `adhd-deleted-tasks` | core/task-store (tombstones) | | `adhd-routine-runs` | features/routine (routine done today) |
 | `adhd-tools-config` | shell/config | | `adhd-lang` | shell/i18n |
 | `adhd-calendar-events` | features/calendar | | `adhd-calendar-ics-url` | features/calendar |
-| `gcalClientId`, `gcal*` | services/google-* | | `adhd-ai-settings` | core/ai-provider (never exported) |
+| `gcalClientId`, `gcal*` | services/google-* (`gcalWebClientId`, `gcalNativeClient*`: services/credentials-sync) | | `adhd-ai-settings` | core/ai-provider (never exported) |
 | `adhd-hub-data` | services/data-manager (legacy mirror) | | `adhd-storage-log` | services/timestamp-storage |
 | `adhd-assistant-applied` | features/assistant (ops applied, read by mcp/) | | | |
 Other keys belong to the feature that names them (`adhd-habits`, `adhd-rewards`, `adhd-breakdown-tasks`…).

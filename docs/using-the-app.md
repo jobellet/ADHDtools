@@ -160,4 +160,4 @@ To see everything again, turn on **Settings → General → Show all options**.
 
 ## Moving your keys to a new device
 
-**Settings → Credentials file:** press **Save credentials file** on a device that already works, then **Load credentials file** in the app on the new device. Optionally lock the file with a passphrase under *More options*. The file contains your secrets: never commit or share it.
+**Settings → Credentials file:** press **Save credentials file** on a device that already works, then **Load credentials file** in the app on the new device. The file keeps the browser's Google client and the Android/desktop one apart, and each app takes its own (Android: see [android.md](android.md) → Connect Google, or run `npm run keys:file` on your computer). Optionally lock the file with a passphrase under *More options*. The file contains your secrets: never commit or share it.
