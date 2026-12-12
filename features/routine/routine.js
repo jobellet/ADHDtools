@@ -1109,6 +1109,7 @@ USER INSTRUCTION:
 
         Object.assign(routine, draft);
         routine.totalDuration = routine.tasks.reduce((sum, t) => sum + t.duration, 0);
+        routine.updatedAt = new Date().toISOString();
 
         saveRoutines();
         updateSettingsRoutineSelect();
@@ -2157,11 +2158,12 @@ USER INSTRUCTION:
             window.dispatchEvent(new CustomEvent('routinesChanged'));
             window.dispatchEvent(new CustomEvent('scheduleNeedsRefresh'));
         },
+        reload: reloadRoutinesAndActive,
     };
 
     // Keep in sync when another tab or a sync pulls new routines.
     window.addEventListener('languageChanged', () => updateSettingsRoutineSelect());
-    const reloadRoutinesAndActive = () => {
+    function reloadRoutinesAndActive() {
         loadRoutines();
         updateSettingsRoutineSelect();
         syncActiveRoutineFromStorage();

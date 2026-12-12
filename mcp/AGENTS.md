@@ -1,12 +1,13 @@
-# mcp/ — MCP server for AI assistants (read [../AGENTS.md](../AGENTS.md) first)
+# mcp/ — Agent bridge: MCP server, REST/OpenAPI, optional OAuth 2.1, CLI (read [../AGENTS.md](../AGENTS.md) first)
 
-Node only (no browser, no npm packages). Lets an AI assistant read the user's day and queue changes,
-through the user's own Google Drive. User setup guide: [docs/mcp.md](../docs/mcp.md).
+Node only (no browser, no npm packages). Lets any AI assistant (Muse, Hermes/OpenClaw, Twin, Claude, Cursor, Antigravity, Le Chat, shell agents) read the user's day and safely edit tasks, routines, and events through the user's own Google Drive. User setup guide: [docs/mcp.md](../docs/mcp.md); shipped Agent Skill: [skills/adhd-tools/SKILL.md](../skills/adhd-tools/SKILL.md).
 
 | File | Role |
 | --- | --- |
-| `server.js` | Entry: MCP JSON-RPC over stdio (default), over HTTP (`http`, needs `ADHD_MCP_TOKEN`), and `auth`. `handle()` = the protocol; `INSTRUCTIONS` = what the AI is told. |
-| `tools.js` | The tools. `loadState()` reads the Drive backup (+ changes still in the inbox), then runs `core/scheduler.js` on it with an in-memory `localStorage`. Read tools: `get_overview`, `list_tasks`, `get_schedule`, `find_free_slots`, `list_routines`. Write tools come from `OPS` in `core/assistant-ops.js`: `add_task`, `update_task`, `schedule_task`, `complete_task`, `delete_task`, `break_down_task`. |
+| `server.js` | Entry: MCP JSON-RPC over stdio (default), HTTP (`http`: Streamable HTTP `/mcp`, REST `/api/v1/*`, OpenAPI 3.1 endpoint `/openapi`, optional OAuth 2.1), `cli` (`--json`), `auth`, and `check`. `handle()` = protocol (tools, resources, prompts); `INSTRUCTIONS` = system guidance. |
+| `tools.js` | The 19 tools, MCP resources (`adhd://overview`, `adhd://today`, `adhd://routines`, `adhd://events`), and prompts (`morning_briefing`, `plan_my_day`, `adjust_routine`). `loadState()` reads the Drive backup + pending inbox and runs `core/scheduler.js` in memory. Read tools: `get_overview`, `list_tasks`, `get_schedule`, `find_free_slots`, `list_routines`, `list_events`. Write tools (`OPS` in `core/assistant-ops.js`): `add_task`, `update_task`, `schedule_task`, `complete_task`, `delete_task`, `break_down_task`, `add_routine`, `update_routine`, `delete_routine`, `add_event`, `update_event`, `delete_event`, `undo_change`. Enforces scopes (`TOOL_SCOPES`), `dryRun`, `idempotencyKey`, and `expectedVersion`. |
+| `http-api.js` | REST (`/api/v1/*`) + auto-generated OpenAPI 3.1 spec and scoped Bearer token parsing (`ADHD_MCP_TOKENS` / `ADHD_MCP_TOKEN`). |
+| `oauth.js` | Optional zero-dependency OAuth 2.1 (RFC 9728 protected-resource metadata, RFC 8414 authorization-server metadata, Dynamic Client Registration `/oauth/register`, PKCE `S256` `/oauth/authorize` + `/oauth/token`), enabled when `ADHD_MCP_PUBLIC_URL` is set. |
 | `store.js` | Where data lives: Google Drive app folder (refresh token from `auth` or env vars) or a local folder (`ADHD_MCP_DATA_DIR`, tests). |
 | `auth.js` | One-time Google sign-in (loopback + PKCE), saves the refresh token in the user's config folder (`credentialsPath()`, mode 600). |
 | `check.js` | `npm run mcp:check`: tests Node, Google sign-in, the backup, the tools, the AI app's config (Claude Desktop path per OS), starts the server like the AI app does, shows its log. Each ✗ prints a `help()` link. |
@@ -15,11 +16,12 @@ through the user's own Google Drive. User setup guide: [docs/mcp.md](../docs/mcp
 ## Data flow (do not break)
 - The **backup** file (`BACKUP_FILENAME` in `store.js`) is written only by the app. The server only reads it.
 - The **inbox** file (`INBOX_FILENAME` in `core/assistant-ops.js`) is written only by the server. The app only reads it
-  (`features/assistant/assistant-inbox.js`), applies each op once, and lists applied op ids in
-  `adhd-assistant-applied` (inside the next backup). The server then drops those ops from the inbox.
+  (`features/assistant/assistant-inbox.js`), applies each op once, records snapshots in
+  `adhd-assistant-applied` (for `undo_change`), syncs events with Google Calendar if connected, and backs up again.
   One writer per file = no lost changes.
+- Calendar events (`adhd-calendar-events`) are **never** treated as tasks in `list_tasks` or task counts.
 - An op is planned twice with the same code (`core/assistant-ops.js`): by the server with
-  `onConflict: 'refuse'` (the AI gets the reason and the next free time) and by the app with
+  `onConflict: 'refuse'` (returns `TIME_CONFLICT`/`ROUTINE_CONFLICT` with `nextFreeSlots`/`nextFreeStart`) and by the app with
   `onConflict: 'move'` (the day may have changed; never double-book).
 - Secrets: the backup never has API keys or Client IDs (`isSensitiveKey`); the server only reads the
   keys marked `read` in `coverage.js`.
@@ -40,6 +42,6 @@ task field, `adhd-…` storage key, `window.*` global or assistant op that `cove
 3. Changing how a stored shape looks: the server reads old backups too (users keep their data).
 
 ## Checks
-`npm test` (protocol over stdio and HTTP, ops, coverage) and `npm run test:ui` (`tests/ui/assistant.test.js`:
+`npm test` (protocol over stdio and HTTP, REST/OpenAPI, OAuth 2.1, CLI, ops, coverage) and `npm run test:ui` (`tests/ui/assistant.test.js`:
 server → inbox → the real app applies it → backup → server sees it done).
-Try it by hand: `ADHD_MCP_DATA_DIR=/tmp/x node mcp/server.js` and type JSON-RPC lines, or use any MCP inspector.
+Try it by hand: `ADHD_MCP_DATA_DIR=/tmp/x node mcp/server.js` and type JSON-RPC lines, or `ADHD_MCP_DATA_DIR=/tmp/x node mcp/server.js cli get_overview`.

@@ -232,6 +232,8 @@ document.addEventListener('DOMContentLoaded', function () {
                     .filter(ev => ev.status !== 'cancelled' && (ev.start?.dateTime || ev.start?.date))
                     .map(ev => ({
                         uid: ev.iCalUID || ev.id,
+                        gcalEventId: ev.id,
+                        gcalCalendarId: calId,
                         title: ev.summary || '(no title)',
                         description: ev.description || '',
                         location: ev.location || '',
@@ -353,4 +355,82 @@ document.addEventListener('DOMContentLoaded', function () {
     }
     startSilentSync();
     window.addEventListener('nativeSecretsRestored', () => { refreshUIState(); startSilentSync(); });
+
+    function toGCalTimes(ev) {
+        const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        if (!ev?.start) return {};
+        if (ev.isAllDay || ev.start.length === 10) {
+            return { start: { date: ev.start.slice(0, 10) }, end: { date: (ev.end || ev.start).slice(0, 10) } };
+        }
+        const s = new Date(ev.start);
+        const e = ev.end ? new Date(ev.end) : new Date(s.getTime() + 60 * 60000);
+        return {
+            start: { dateTime: s.toISOString(), timeZone: tz },
+            end: { dateTime: e.toISOString(), timeZone: tz },
+        };
+    }
+
+    async function getSilentToken() {
+        if (localStorage.getItem(CONNECTED_FLAG_KEY) !== 'true') return null;
+        return window.GoogleAuth?.getAccessToken?.(SCOPES, { interactive: false }) || null;
+    }
+
+    window.GoogleCalendarSync = {
+        isConnected() {
+            return localStorage.getItem(CONNECTED_FLAG_KEY) === 'true';
+        },
+        async createEvent(ev) {
+            const token = await getSilentToken();
+            if (!token) return { ok: false, skipped: true };
+            const times = toGCalTimes(ev);
+            const resp = await fetch(`${API_BASE}/calendars/primary/events`, {
+                method: 'POST',
+                headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    summary: ev.title || ev.rawTitle || 'Event',
+                    description: ev.description || '',
+                    location: ev.location || '',
+                    ...times,
+                }),
+            });
+            if (!resp.ok) throw new Error(`Google Calendar create ${resp.status}`);
+            const data = await resp.json();
+            return { ok: true, gcalEventId: data.id, uid: data.iCalUID || data.id, gcalCalendarId: 'primary' };
+        },
+        async updateEvent(ev) {
+            if (!ev?.gcalEventId) return { ok: false, skipped: true };
+            const token = await getSilentToken();
+            if (!token) return { ok: false, skipped: true };
+            const calId = encodeURIComponent(ev.gcalCalendarId || 'primary');
+            const evId = encodeURIComponent(ev.gcalEventId);
+            const times = toGCalTimes(ev);
+            const resp = await fetch(`${API_BASE}/calendars/${calId}/events/${evId}`, {
+                method: 'PATCH',
+                headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    summary: ev.title || ev.rawTitle || 'Event',
+                    description: ev.description || '',
+                    location: ev.location || '',
+                    ...times,
+                }),
+            });
+            if (!resp.ok) throw new Error(`Google Calendar update ${resp.status}`);
+            return { ok: true };
+        },
+        async deleteEvent(ev) {
+            if (!ev?.gcalEventId) return { ok: false, skipped: true };
+            const token = await getSilentToken();
+            if (!token) return { ok: false, skipped: true };
+            const calId = encodeURIComponent(ev.gcalCalendarId || 'primary');
+            const evId = encodeURIComponent(ev.gcalEventId);
+            const resp = await fetch(`${API_BASE}/calendars/${calId}/events/${evId}`, {
+                method: 'DELETE',
+                headers: { Authorization: `Bearer ${token}` },
+            });
+            if (!resp.ok && resp.status !== 404 && resp.status !== 410) {
+                throw new Error(`Google Calendar delete ${resp.status}`);
+            }
+            return { ok: true };
+        },
+    };
 });

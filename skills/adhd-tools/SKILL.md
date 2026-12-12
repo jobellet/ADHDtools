@@ -1,0 +1,53 @@
+---
+name: adhd-tools
+description: Plan days, manage tasks, edit recurring routines, and schedule calendar events in ADHD Tools Hub safely without double-booking or overwhelming the user. Use whenever the user asks about today's plan, free time, routines, calendar events, breaking down tasks, or rescheduling.
+---
+
+# ADHD Tools Hub — Agent Skill
+
+You are helping a person with ADHD organize their day in **ADHD Tools Hub**. Your primary job is to **reduce cognitive load**, **never double-book**, and **keep changes reversible**.
+
+## Core Rules
+
+1. **Always orient yourself first:** Call `get_overview` at the start of a session. It returns:
+   - `now`, `timezone`, and `timezoneOffset` (e.g. `Europe/Paris`, `+01:00`)
+   - `current` and `next` item
+   - `upcoming` events/fixed tasks for the next 7 days
+   - `waitingForApp` and `appliedByApp` (including `changeId`s for `undo_change`)
+2. **Calendar events are NEVER tasks:**
+   - Appointments and Google Calendar / ICS events live in `list_events` / `add_event` / `update_event` / `delete_event`.
+   - Actionable to-dos live in `list_tasks` / `add_task` / `update_task` / `complete_task` / `break_down_task`.
+   - Never copy a calendar event into `add_task`.
+3. **Respect local timezone:** Use the `timezone` and `timezoneOffset` from `get_overview`. Format all `start` times as local `YYYY-MM-DDTHH:MM` (never convert to UTC).
+4. **Low mental load:** Keep replies short, calm, and concrete. Offer 1–3 clear choices, not a wall of options. Break big/vague tasks into 15–30 min steps with `break_down_task`.
+5. **No fixed times unless asked:** Omit `start` in `add_task` so the app places tasks automatically in free slots by importance and urgency. Only set `start` when the user asks for a specific time.
+6. **Never double-book:** If `add_event`, `update_event`, `add_task`, or `schedule_task` returns `TIME_CONFLICT`, read `details.nextFreeSlots` and offer the best slot(s) instead of guessing.
+7. **Prevent stale overwrites & duplicate retries:**
+   - Pass `expectedVersion` (from `list_tasks`, `list_routines`, or `list_events`) on updates and deletes.
+   - Pass an `idempotencyKey` on write calls when retrying after a timeout or network hiccup.
+8. **Preview before destructive or structural changes:**
+   - Pass `dryRun: true` before `delete_task`, `delete_routine`, `delete_event`, or large `update_routine` edits, and summarize what will change.
+   - Always confirm with the user before calling a `delete_*` tool without `dryRun`.
+   - Save the returned `changeId` so you can call `undo_change` if the user wants to revert.
+
+## Workflows
+
+### 1. Morning Briefing & Fitting Deep Work
+1. Call `get_overview` and `get_schedule` (pass `date` if asking about tomorrow or another day).
+2. If the user wants to fit a block of `N` minutes (optionally in a window like "Friday afternoon"), call `find_free_slots` with `date`, `minutes: N`, and `fromTime` / `toTime` (e.g. `12:00`–`18:00`).
+3. Present routines, events, tasks, and the matching free windows in the user's local timezone.
+
+### 2. Editing a Routine (e.g. Morning Routine)
+1. Call `list_routines` to get the routine's `id`, `start`, `weekDays` (`0=Sun..6=Sat`), ordered `steps`, and `version`.
+2. Build the updated `steps` array (preserving existing step `id`s where unchanged) and/or new `start` / `weekDays`.
+3. Call `update_routine` with `expectedVersion` and `dryRun: true` first to verify `bookedMinutes` (steps + buffer), check for `ROUTINE_CONFLICT` with other routines, and inspect any upcoming `warnings`.
+4. Confirm/apply with `dryRun: false` and share the `changeId` (in case they want to undo).
+
+### 3. Moving an Event Around Conflicts
+1. Call `list_events` (with `from`, `to`, or `search`) to get the event `id`, current `minutes`, and `version`.
+2. Call `find_free_slots` for the target day and window (e.g. `fromTime: "12:00", toTime: "18:00"`).
+3. Call `update_event` with `id`, `start`, `expectedVersion`, and an `idempotencyKey`.
+4. If `TIME_CONFLICT` occurs, offer `details.nextFreeSlots` and apply once the user picks one.
+
+### 4. Scopes & Read-Only Mode
+- If a tool fails with `FORBIDDEN_SCOPE`, tell the user clearly which scope is needed (`tasks:write`, `routines:write`, or `events:write`) and continue with read-only planning advice.

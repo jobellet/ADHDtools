@@ -40,13 +40,22 @@ function sameKeys(actual, listed, what) {
 
 // One realistic input per op; a new op needs one here (and so a decision on its fields).
 const parent = { hash: 'p1', id: 'p1', name: 'Big', durationMinutes: 120, importance: 5, urgency: 5, deadline: '2099-01-01', user: 'main' };
+const sampleRoutine = { id: 'r1', name: 'Morning', startTime: '07:00', weekDays: [1, 2, 3, 4, 5], tasks: [{ id: 'st1', name: 'Shower', duration: 15 }], showTasksInDayView: true };
+const sampleEvent = { id: 'e1', uid: 'e1', title: 'Dentist', start: '2099-01-02T10:00', end: '2099-01-02T11:00', isFixed: true, isCalendarEvent: true, isActionable: false };
 const SAMPLES = {
-  add_task: { name: 'A', minutes: 15, importance: 5, urgency: 5, deadline: '2099-01-01', start: '2099-01-01T10:00', notes: 'n', location: 'l' },
-  update_task: { id: 'p1', name: 'B', minutes: 20, importance: 6, urgency: 6, deadline: null, start: '2099-01-01T11:00', notes: 'n', location: 'l' },
+  add_task: { name: 'A', minutes: 15, importance: 5, urgency: 5, deadline: '2099-01-01', start: '2099-01-01T10:00', isEvent: false, recurrence: 'none', notes: 'n', location: 'l' },
+  update_task: { id: 'p1', name: 'B', minutes: 20, importance: 6, urgency: 6, deadline: null, start: '2099-01-01T11:00', isEvent: true, recurrence: 'daily', notes: 'n', location: 'l' },
   schedule_task: { id: 'p1', start: '2099-01-01T12:00' },
   complete_task: { id: 'p1' },
   delete_task: { id: 'p1' },
   break_down_task: { id: 'p1', steps: [{ name: 'a', minutes: 15 }, { name: 'b', minutes: 15 }] },
+  add_routine: { name: 'Evening', start: '21:00', weekDays: [0, 1, 2, 3, 4, 5, 6], steps: [{ name: 'Read', minutes: 20 }] },
+  update_routine: { id: 'r1', start: '06:30', steps: [{ name: 'Shower', minutes: 15 }, { name: 'Med', minutes: 10 }] },
+  delete_routine: { id: 'r1' },
+  add_event: { name: 'Call', start: '2099-01-03T14:00', minutes: 30, location: 'Phone', notes: 'n' },
+  update_event: { id: 'e1', start: '2099-01-03T15:00', minutes: 45 },
+  delete_event: { id: 'e1' },
+  undo_change: { changeId: 'op-prior' },
 };
 
 describe('MCP coverage (mcp/coverage.js)', () => {
@@ -62,14 +71,23 @@ describe('MCP coverage (mcp/coverage.js)', () => {
 
   test('every assistant op has a sample input here and its fields are covered', () => {
     assert.deepEqual(Object.keys(OPS).filter(k => !SAMPLES[k]), [], 'add a sample input for the new op to SAMPLES in this test');
-    const ctx = { tasks: [parent], onConflict: 'refuse', findConflicts: () => [], findNextFreeSlot: () => 0 };
+    const ctx = {
+      tasks: [parent],
+      routines: [sampleRoutine],
+      events: [sampleEvent],
+      audit: [{ id: 'op-prior', tool: 'add_task', targetId: 'p1', ok: true }],
+      onConflict: 'refuse',
+      findConflicts: () => [],
+      findNextFreeSlot: () => 0,
+      findRoutineConflicts: () => [],
+    };
     const written = new Set();
     for (const [tool, input] of Object.entries(SAMPLES)) {
       const { op, error } = makeOp(tool, input);
       assert.equal(error, undefined, `${tool}: ${error}`);
       const plan = planOp(op, ctx);
       assert.equal(plan.error, undefined, `${tool}: ${plan.error}`);
-      plan.effects.forEach(e => Object.keys(e.add || e.changes || {}).forEach(k => written.add(k)));
+      plan.effects.forEach(e => Object.keys(e.add || (e.update ? e.changes : null) || {}).forEach(k => written.add(k)));
     }
     const fields = [...new Set([...Object.keys(createTask({ name: 'x' })), ...written])];
     const missing = fields.filter(k => !(k in coverage.taskFields));

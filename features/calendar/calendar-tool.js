@@ -80,12 +80,14 @@
       ev.uid,
       ev.calendarUid,
       ev.calendarInstanceId,
+      ev.gcalEventId,
       ev.hash,
       ev.calendarEventHash,
       ev.calendarInstanceId ? `cal:${ev.calendarInstanceId}` : null,
       ev.calendarUid ? `cal:${ev.calendarUid}` : null,
       ev.uid ? `cal:${ev.uid}` : null,
       ev.id ? `cal:${ev.id}` : null,
+      ev.gcalEventId ? `cal:${ev.gcalEventId}` : null,
       computeCalendarTaskHash(ev),
       ev.instanceStart && ev.instanceStart !== ev.start ? computeCalendarTaskHash(ev, ev.instanceStart, ev.instanceEnd || ev.end) : null,
     ];
@@ -323,6 +325,11 @@
     if (updates.start !== undefined) ev.start = updates.start;
     if (updates.end !== undefined) ev.end = updates.end;
     if (updates.location !== undefined) ev.location = updates.location;
+    if (updates.description !== undefined) ev.description = updates.description;
+    if (updates.recurrence !== undefined) ev.recurrence = updates.recurrence;
+    if (updates.gcalEventId !== undefined) ev.gcalEventId = updates.gcalEventId;
+    if (updates.gcalCalendarId !== undefined) ev.gcalCalendarId = updates.gcalCalendarId;
+    if (updates.uid !== undefined) { ev.uid = updates.uid; ev.calendarUid = updates.uid; }
     if (updates.isFixed !== undefined) ev.isFixed = updates.isFixed;
     if (updates.notATask !== undefined) ev.notATask = updates.notATask;
     ev.localOverride = true;
@@ -651,12 +658,15 @@
 
   function removeDuplicateEvents(evts) {
     const byKey = new Map();
+    const byGcal = new Map();
     evts.forEach(ev => {
       if (!ev) return;
-      const key = ev.calendarInstanceId || `${ev.title}|${ev.start}|${ev.end}`;
+      const gcalKey = ev.gcalEventId ? `gcal:${ev.gcalEventId}:${(ev.instanceStart || ev.start || '').slice(0, 16)}` : null;
+      const key = (gcalKey && byGcal.get(gcalKey)) || ev.calendarInstanceId || `${ev.title}|${(ev.start || '').slice(0, 16)}|${(ev.end || '').slice(0, 16)}`;
       const existing = byKey.get(key);
       if (!existing) {
         byKey.set(key, ev);
+        if (gcalKey) byGcal.set(gcalKey, key);
         return;
       }
       const overrideNew = Boolean(ev.localOverride || ev.notATask);
@@ -674,11 +684,11 @@
 
   function mergeEventsPreserveOverrides(existing, incoming) {
     const merged = new Map();
-    const getKey = (ev) => `${ev.title}|${ev.start}|${ev.end}`;
+    const getKey = (ev) => `${ev.title}|${(ev.start || '').slice(0, 16)}|${(ev.end || '').slice(0, 16)}`;
     const byIdentity = new Map();
     existing.forEach(ev => {
       merged.set(getKey(ev), ev);
-      [ev.calendarInstanceId, ev.calendarUid, ev.uid, ev.id].filter(Boolean).forEach(identity => {
+      [ev.calendarInstanceId, ev.calendarUid, ev.uid, ev.gcalEventId, ev.id].filter(Boolean).forEach(identity => {
         if (!byIdentity.has(identity) || ev.localOverride) byIdentity.set(identity, ev);
       });
     });
@@ -692,7 +702,7 @@
       // A locally moved/edited event (localOverride) is the same event as the
       // incoming one (same calendar identity): the sync must not bring the
       // original time back as a duplicate.
-      const mine = [ev.calendarInstanceId, ev.calendarUid, ev.uid, ev.id]
+      const mine = [ev.calendarInstanceId, ev.calendarUid, ev.uid, ev.gcalEventId, ev.id]
         .filter(Boolean)
         .map(id => byIdentity.get(id))
         .find(Boolean);
@@ -1070,6 +1080,24 @@
   // Public API so other modules (e.g. Google Calendar OAuth sync) can feed
   // events through the same normalize/merge/task pipeline as ICS imports.
   window.CalendarTool = {
+    addEvent(raw) {
+      if (!raw) return null;
+      if (!events.length) events = loadEvents();
+      const ev = normalizeEvent({
+        isFixed: true,
+        isCalendarEvent: true,
+        isActionable: false,
+        notATask: false,
+        localOverride: true,
+        ...raw,
+      });
+      events = removeDuplicateEvents([...events.filter(e => e.id !== ev.id), ev]);
+      saveEvents(events);
+      render();
+      window.EventBus?.dispatchEvent(new Event('dataChanged'));
+      window.dispatchEvent(new Event('scheduleNeedsRefresh'));
+      return ev;
+    },
     deleteEvent(idOrHash) {
       return removeEventAndRecordTombstone(idOrHash);
     },
@@ -1088,7 +1116,7 @@
       const allNormalized = rawEvents.map(ev => normalizeEvent({ ...ev }));
       const normalized = allNormalized.filter(ev => !isEventDeleted(ev, deleted));
       const overridden = new Set(
-        events.filter(ev => ev.localOverride).flatMap(ev => [ev.calendarInstanceId, ev.calendarUid, ev.uid, ev.id]).filter(Boolean)
+        events.filter(ev => ev.localOverride).flatMap(ev => [ev.calendarInstanceId, ev.calendarUid, ev.uid, ev.gcalEventId, ev.id]).filter(Boolean)
       );
       events = removeDuplicateEvents(mergeEventsPreserveOverrides(events, normalized));
       if (JSON.stringify(events) !== prevJson) {
@@ -1096,7 +1124,7 @@
       }
       // Only events that survived the merge get a TaskStore copy, so a locally
       // moved or deleted event does not come back as a copy at its original time.
-      convertEventsToTasks(normalized.filter(ev => ![ev.calendarInstanceId, ev.calendarUid, ev.uid, ev.id].some(id => id && overridden.has(id))));
+      convertEventsToTasks(normalized.filter(ev => ![ev.calendarInstanceId, ev.calendarUid, ev.uid, ev.gcalEventId, ev.id].some(id => id && overridden.has(id))));
       render();
       return allNormalized.length;
     },

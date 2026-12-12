@@ -248,4 +248,60 @@ describe('mergeBackup — continuous full-state sync (breakdowns, routines, acti
     assert.strictEqual(updates['adhd-calendar-events'][0].notATask, true);
     assert.strictEqual(updates['adhd-calendar-events'][0].localOverride, true);
   });
+
+  test('merges routines per id so editing one routine on another device never clobbers another routine', () => {
+    const r1Old = { id: 'r1', name: 'Morning', startTime: '07:00', weekDays: [1, 2, 3, 4, 5], tasks: [{ name: 'Shower', duration: 15 }], updatedAt: iso('2026-10-21T08:00:00Z') };
+    const r1New = { id: 'r1', name: 'Morning', startTime: '06:30', weekDays: [1, 2, 3, 4, 5], tasks: [{ name: 'Shower', duration: 15 }, { name: 'Med', duration: 10 }], updatedAt: iso('2026-10-21T10:00:00Z') };
+    const r2Phone = { id: 'r2', name: 'Evening', startTime: '21:00', weekDays: [0, 1, 2, 3, 4, 5, 6], tasks: [{ name: 'Read', duration: 20 }], updatedAt: iso('2026-10-21T09:30:00Z') };
+    const r3Deleted = { id: 'r3', name: 'Old', startTime: '12:00', weekDays: [1], tasks: [{ name: 'X', duration: 5 }] };
+
+    const imported = {
+      metadata: { app: 'ADHD Tools Hub' },
+      'adhd-tool-routines': [r1New, r3Deleted],
+      'adhd-deleted-tasks': [{ id: 'routine:r3', deletedAt: iso('2026-10-21T11:00:00Z') }],
+      'adhd-storage-log': { 'adhd-tool-routines': iso('2026-10-21T10:00:00Z') },
+    };
+    const existingRaw = {
+      'adhd-tool-routines': JSON.stringify([r1Old, r2Phone]),
+      'adhd-storage-log': JSON.stringify({ 'adhd-tool-routines': iso('2026-10-21T09:30:00Z') }),
+    };
+    const { updates, conflicts } = mergeBackup(imported, existingRaw);
+    assert.strictEqual(conflicts.length, 0);
+    assert.strictEqual(updates['adhd-tool-routines'].length, 2);
+    assert.strictEqual(updates['adhd-tool-routines'].find(r => r.id === 'r1').startTime, '06:30');
+    assert.strictEqual(updates['adhd-tool-routines'].find(r => r.id === 'r2').name, 'Evening');
+    assert.strictEqual(updates['adhd-tool-routines'].find(r => r.id === 'r3'), undefined);
+  });
+
+  test('deduplicates calendar events sharing gcalEventId across Android/Web and Google Calendar', () => {
+    const localAssistantEvent = {
+      id: 'ev-123',
+      uid: 'gcal-ical-uid',
+      calendarUid: 'gcal-ical-uid',
+      calendarInstanceId: 'ev-123:2026-10-21T14:00',
+      gcalEventId: 'gcal-ev-999',
+      title: 'Dentist',
+      start: '2026-10-21T14:00',
+      end: '2026-10-21T15:00',
+      localOverride: true,
+      updatedAt: iso('2026-10-21T09:00:00Z'),
+    };
+    const pulledOnPhone = {
+      id: 'gcal-ical-uid:2026-10-21T14:00:00',
+      uid: 'gcal-ical-uid',
+      calendarUid: 'gcal-ical-uid',
+      calendarInstanceId: 'gcal-ical-uid:2026-10-21T14:00:00',
+      gcalEventId: 'gcal-ev-999',
+      title: 'Dentist',
+      start: '2026-10-21T14:00:00',
+      end: '2026-10-21T15:00:00',
+      localOverride: false,
+    };
+    const { updates } = mergeBackup(
+      { metadata: { app: 'ADHD Tools Hub' }, 'adhd-calendar-events': [localAssistantEvent] },
+      { 'adhd-calendar-events': JSON.stringify([pulledOnPhone]) },
+    );
+    assert.strictEqual(updates['adhd-calendar-events'].length, 1);
+    assert.strictEqual(updates['adhd-calendar-events'][0].gcalEventId, 'gcal-ev-999');
+  });
 });

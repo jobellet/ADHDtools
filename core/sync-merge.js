@@ -20,10 +20,10 @@ const DEVICE_LOCAL_KEYS = new Set([
 // habits, rewards): when one device edited or deleted items more recently, its key timestamp wins cleanly.
 const WHOLE_COLLECTION_ARRAY_KEYS = new Set([
   'adhd-breakdown-tasks',
-  'adhd-tool-routines',
   'adhd-habits',
   'adhd-rewards',
 ]);
+const ROUTINE_KEY = 'adhd-tool-routines';
 
 function parseList(value) {
   if (Array.isArray(value)) return value;
@@ -56,11 +56,17 @@ function isDeleted(item, deletedIds) {
     item.uid,
     item.calendarUid,
     item.calendarInstanceId,
+    item.gcalEventId,
     item.calendarInstanceId ? `cal:${item.calendarInstanceId}` : null,
     item.calendarUid ? `cal:${item.calendarUid}` : null,
     item.uid ? `cal:${item.uid}` : null,
     item.id ? `cal:${item.id}` : null,
+    item.gcalEventId ? `cal:${item.gcalEventId}` : null,
   ].some(tok => tok && deletedIds.has(tok));
+}
+
+function isRoutineDeleted(routine, deletedIds) {
+  return Boolean(routine && routine.id && deletedIds.has(`routine:${routine.id}`));
 }
 
 function stableStringify(value) {
@@ -136,11 +142,16 @@ function itemIdentity(key, item) {
 function isSameCalendarEvent(a, b) {
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
   if (a.calendarInstanceId && b.calendarInstanceId && a.calendarInstanceId === b.calendarInstanceId) return true;
+  if (a.gcalEventId && b.gcalEventId && a.gcalEventId === b.gcalEventId) {
+    const startA = (a.instanceStart || a.start || '').slice(0, 16);
+    const startB = (b.instanceStart || b.start || '').slice(0, 16);
+    if (!startA || !startB || startA === startB) return true;
+  }
   const uidA = a.calendarUid || a.uid;
   const uidB = b.calendarUid || b.uid;
   if (uidA && uidB && uidA === uidB) {
-    const startA = a.instanceStart || a.start || '';
-    const startB = b.instanceStart || b.start || '';
+    const startA = (a.instanceStart || a.start || '').slice(0, 16);
+    const startB = (b.instanceStart || b.start || '').slice(0, 16);
     if (!startA || !startB || startA === startB) return true;
   }
   const idA = a.id || a.hash;
@@ -428,6 +439,8 @@ export function mergeBackup(imported, existingRaw, context = {}) {
     const existingStr = existingRaw[key];
     if (TASK_KEYS.has(key) && Array.isArray(importedVal)) {
       importedVal = importedVal.filter(item => !isDeleted(item, deletedIds));
+    } else if (key === ROUTINE_KEY && Array.isArray(importedVal)) {
+      importedVal = importedVal.filter(item => !isRoutineDeleted(item, deletedIds));
     }
 
     if (existingStr === undefined || existingStr === null || existingStr === '') {
@@ -449,6 +462,10 @@ export function mergeBackup(imported, existingRaw, context = {}) {
         // Tasks deleted on the other device are removed here too.
         const before = merged.merged.length;
         merged.merged = merged.merged.filter(item => !isDeleted(item, deletedIds));
+        if (merged.merged.length !== before) merged.updated += 1;
+      } else if (key === ROUTINE_KEY) {
+        const before = merged.merged.length;
+        merged.merged = merged.merged.filter(item => !isRoutineDeleted(item, deletedIds));
         if (merged.merged.length !== before) merged.updated += 1;
       }
       result.updates[key] = merged.merged;
