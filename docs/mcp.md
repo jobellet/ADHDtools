@@ -80,6 +80,48 @@ The sign-in key is saved in `~/.config/adhd-tools-mcp/credentials.json` (mode `6
 
 > **Stuck?** "Usage: npm run mcp:auth …" → [how to type the command](mcp-troubleshooting.md#auth-usage) · no page opens → [open the link yourself](mcp-troubleshooting.md#browser-did-not-open) · "Access blocked" / "Error 403: access_denied" → [add yourself as test user](mcp-troubleshooting.md#access-blocked-test-user) · "Google hasn't verified this app" → [it's normal](mcp-troubleshooting.md#unverified-warning) · "redirect_uri_mismatch" → [use a Desktop client](mcp-troubleshooting.md#redirect-uri-mismatch) · "invalid_client" → [ID or secret wrong](mcp-troubleshooting.md#invalid-client) · "This site can't be reached (127.0.0.1)" or "timed out" → [run it again](mcp-troubleshooting.md#auth-timeout) · "did not return a refresh token" → [remove old access](mcp-troubleshooting.md#no-refresh-token) · "no app backup found" → [back up / same account / same project](mcp-troubleshooting.md#no-backup) · "Drive API … disabled" → [turn on the Drive API](mcp-troubleshooting.md#drive-api-disabled)
 
+### Remote machine or agent VM without a browser (Muse, Hermes, VPS)
+
+When the bridge runs on a headless Linux VM (such as **Muse's VM**, a remote **Hermes** host, or any VPS), your browser cannot reach `127.0.0.1` on that VM — and you should **never paste your Client secret or refresh token into a chat**.
+
+Use `--manual` (loopback + PKCE `S256` + anti-CSRF `state` verification) with your **same Desktop app client**:
+
+1. **Provision the Desktop client once (no secret in chat):**
+   - **Option A — Google Cloud JSON file:** In [Clients](https://console.cloud.google.com/auth/clients) → your **Desktop app** client → **Download JSON**, transfer the file to the VM (file upload, SCP, etc.), and pass `--client-file /path/to/client_secret.json` below.
+   - **Option B — Encrypted `.adhdkeys` file:** On your own computer, run:
+     ```bash
+     npm run keys:file -- --lock
+     ```
+     (encrypts the Desktop client with AES-256-GCM + PBKDF2-SHA256; never includes a refresh token). Transfer the `.adhdkeys` file to the VM and pass the passphrase over a **separate** channel (interactive prompt or `ADHD_KEYS_PASSPHRASE`), using `--keys-file /path/to/file.adhdkeys`.
+   - Once loaded, the client ID and secret are saved in `~/.config/adhd-tools-mcp/credentials.json` (mode `600`) and you can delete the transfer file.
+
+2. **Sign in without a browser on the VM:**
+   - **Interactive terminal (SSH):**
+     ```bash
+     node mcp/server.js auth --manual --client-file /path/to/client_secret.json
+     # or: node mcp/server.js auth --manual --keys-file /path/to/file.adhdkeys
+     ```
+     Open the printed Google URL in your own browser, click **Continue** (your browser will show *"This site can't be reached"* on `127.0.0.1` — that is expected), then copy the **full URL** from the address bar and paste it into the terminal.
+   - **Two-step mode for remote agents without interactive `stdin` (e.g. Muse):**
+     ```bash
+     # Step A — generate the sign-in URL (valid 10 minutes, state + PKCE saved in mode 600):
+     node mcp/server.js auth --manual --start --json --client-file /path/to/client_secret.json
+     # (Subsequent retries or renewals need no file: `node mcp/server.js auth --manual --start --json`)
+     ```
+     The agent sends you `authUrl`. You approve in your browser, copy the **full** `http://127.0.0.1:…/?state=…&code=…` redirect URL from the address bar (the one-time code is unusable without the PKCE verifier that stays on the VM), and the agent finishes via `stdin`:
+     ```bash
+     # Step B — pipe the full redirect URL on stdin (never logged):
+     printf '%s\n' '<FULL_REDIRECT_URL>' | node mcp/server.js auth --manual --finish
+     ```
+
+3. **Verify:**
+   ```bash
+   node mcp/server.js cli get_overview
+   ```
+   It should return your real day as JSON.
+
+> **Stuck?** "Could not unlock / read .adhdkeys" or client file error → [fix keys/client file](mcp-troubleshooting.md#keys-file-error) · "anti-CSRF state does not match" / "Expected the full redirect URL" → [copy the full 127.0.0.1 URL](mcp-troubleshooting.md#manual-auth-state-mismatch) · "Manual sign-in session expired" → [start a fresh link](mcp-troubleshooting.md#manual-auth-expired) · "No pending manual sign-in session" → [run `--start` first](mcp-troubleshooting.md#manual-auth-no-pending)
+
 ## Step 3 — Connect your agent
 
 ### Claude Desktop, Claude Code, Cursor, Antigravity IDE, LM Studio (local stdio)
@@ -115,7 +157,7 @@ To restrict a local agent to read-only or specific domains, add `"env": { "ADHD_
 
 ### Muse (personal agent VM or remote connector)
 
-- **On Muse's Linux VM (easiest, zero hosting):** Clone `ADHDtools`, run `npm run mcp:auth` (or set `GOOGLE_*` env vars in Muse's vault), configure stdio MCP (`node /path/to/ADHDtools/mcp/server.js`) or shell out to the JSON CLI (`node mcp/server.js cli ...`), and load [skills/adhd-tools/SKILL.md](../skills/adhd-tools/SKILL.md).
+- **On Muse's Linux VM (easiest, zero hosting):** Clone `ADHDtools`, follow [Remote machine or agent VM without a browser](#remote-machine-or-agent-vm-without-a-browser-muse-hermes-vps) (`auth --manual --start` / `--finish` with `--client-file` or `--keys-file` so no secret ever touches the chat), then configure stdio MCP (`node /path/to/ADHDtools/mcp/server.js`) or shell out to the JSON CLI (`node mcp/server.js cli ...`), and load [skills/adhd-tools/SKILL.md](../skills/adhd-tools/SKILL.md).
 - **Remote HTTPS connector:** Run `node mcp/server.js http` on your host (see below) with `ADHD_MCP_PUBLIC_URL` set for OAuth 2.1, or a scoped Bearer token in Muse's vault.
 
 <a name="le-chat-mistral-on-the-web-or-phone-and-other-web-apps"></a>

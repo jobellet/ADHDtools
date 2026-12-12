@@ -505,3 +505,239 @@ describe('npm run mcp:check', () => {
     }
   });
 });
+
+describe('Remote agent auth (--manual, --client-file, --keys-file)', () => {
+  test('two-step --manual --start / --finish with encrypted .adhdkeys, state verification, PKCE, and zero secret leaks', async () => {
+    const { createServer } = await import('node:http');
+    const { createHash } = await import('node:crypto');
+    const { PassThrough } = await import('node:stream');
+    const { createRequire } = await import('node:module');
+    const { statSync } = await import('node:fs');
+    const { buildKeysFile } = createRequire(import.meta.url)('../scripts/make-keys-file.cjs');
+    const { runAuth, pendingAuthPath } = await import('../mcp/auth.js');
+
+    const CLIENT_ID = '12345-remote.apps.googleusercontent.com';
+    const CLIENT_SECRET = 'GOCSPX-super-secret-value';
+    const AUTH_CODE = '4/0AcvDMr-one-time-auth-code';
+    const REFRESH_TOKEN = '1//09-super-secret-refresh-token';
+    const PASSPHRASE = 'amber river cedar lantern';
+
+    let tokenRequests = [];
+    let tokenMode = 'ok';
+    const fakeTokenServer = createServer(async (req, res) => {
+      const chunks = [];
+      for await (const c of req) chunks.push(c);
+      const params = Object.fromEntries(new URLSearchParams(Buffer.concat(chunks).toString('utf8')));
+      tokenRequests.push(params);
+      if (tokenMode === 'invalid_grant') {
+        res.writeHead(400, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: 'invalid_grant', error_description: 'Code was already redeemed.' }));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+        access_token: 'ya29.fake-access',
+        expires_in: 3600,
+        refresh_token: REFRESH_TOKEN,
+      }));
+    });
+    await new Promise(r => fakeTokenServer.listen(0, '127.0.0.1', r));
+    const tokenUrl = `http://127.0.0.1:${fakeTokenServer.address().port}/token`;
+
+    const dir = mkdtempSync(join(tmpdir(), 'adhd-remote-auth-'));
+    const credsFile = join(dir, 'credentials.json');
+    const keysFile = join(dir, 'client.adhdkeys');
+    writeFileSync(keysFile, buildKeysFile({ nativeId: CLIENT_ID, nativeSecret: CLIENT_SECRET, passphrase: PASSPHRASE }));
+
+    const env = { ADHD_MCP_CREDENTIALS: credsFile, ADHD_KEYS_PASSPHRASE: PASSPHRASE };
+    const makeStream = text => {
+      const s = new PassThrough();
+      if (text !== undefined) s.end(text);
+      return s;
+    };
+    const capture = () => {
+      let out = '';
+      return { stream: { write(chunk) { out += String(chunk); return true; } }, text: () => out };
+    };
+
+    try {
+      // 1. --finish before --start fails with manual-auth-no-pending.
+      const errNoPending = capture();
+      await assert.rejects(
+        () => runAuth(['--manual', '--finish'], { env, tokenUrl, stdin: makeStream(''), stderr: errNoPending.stream, stdout: capture().stream, skipDriveCheck: true, throwOnError: true }),
+        /manual-auth-no-pending/,
+      );
+
+      // 2. --start --json --keys-file unlocks encrypted .adhdkeys, persists client pair, and writes auth-pending.json (0600).
+      let fakeNow = 1_700_000_000_000;
+      const startOut = capture();
+      const startErr = capture();
+      await runAuth(['--manual', '--start', '--json', '--keys-file', keysFile], {
+        env, tokenUrl, stdin: makeStream(''), stdout: startOut.stream, stderr: startErr.stream,
+        now: () => fakeNow, skipDriveCheck: true, throwOnError: true,
+      });
+      const startPayload = JSON.parse(startOut.text());
+      assert.ok(startPayload.authUrl.startsWith('https://accounts.google.com/o/oauth2/v2/auth?'));
+      const authUrlObj = new URL(startPayload.authUrl);
+      const state = authUrlObj.searchParams.get('state');
+      const challenge = authUrlObj.searchParams.get('code_challenge');
+      const redirectUri = authUrlObj.searchParams.get('redirect_uri');
+      assert.match(redirectUri, /^http:\/\/127\.0\.0\.1:\d+$/);
+      assert.equal(authUrlObj.searchParams.get('code_challenge_method'), 'S256');
+      assert.ok(existsSync(pendingAuthPath(env)));
+      if (process.platform !== 'win32') {
+        assert.equal(statSync(pendingAuthPath(env)).mode & 0o777, 0o600);
+      }
+      // Secrets never appear in stdout/stderr.
+      assert.doesNotMatch(startOut.text() + startErr.text(), new RegExp(`${CLIENT_SECRET}|${PASSPHRASE}`));
+
+      // 3. --finish with wrong state fails, does not leak code, and keeps auth-pending.json for retry.
+      const badStateErr = capture();
+      await assert.rejects(
+        () => runAuth(['--manual', '--finish'], {
+          env: { ADHD_MCP_CREDENTIALS: credsFile }, tokenUrl,
+          stdin: makeStream(`${redirectUri}/?state=wrong-state&code=${AUTH_CODE}\n`),
+          stdout: capture().stream, stderr: badStateErr.stream,
+          now: () => fakeNow + 1000, skipDriveCheck: true, throwOnError: true,
+        }),
+        /manual-auth-state-mismatch/,
+      );
+      assert.doesNotMatch(badStateErr.text(), new RegExp(AUTH_CODE));
+      assert.ok(existsSync(pendingAuthPath(env)), 'pending state kept so user can retry pasting');
+
+      // 4. --finish with bare code (no URL) fails with manual-auth-state-mismatch and keeps auth-pending.json.
+      const bareErr = capture();
+      await assert.rejects(
+        () => runAuth(['--manual', '--finish'], {
+          env: { ADHD_MCP_CREDENTIALS: credsFile }, tokenUrl,
+          stdin: makeStream(`${AUTH_CODE}\n`),
+          stdout: capture().stream, stderr: bareErr.stream,
+          now: () => fakeNow + 2000, skipDriveCheck: true, throwOnError: true,
+        }),
+        /manual-auth-state-mismatch/,
+      );
+      assert.doesNotMatch(bareErr.text(), new RegExp(AUTH_CODE));
+      assert.ok(existsSync(pendingAuthPath(env)));
+
+      // 5. --finish with valid redirect URL succeeds, verifies PKCE verifier matches challenge, deletes pending file, never logs secrets.
+      const finOut = capture();
+      const finErr = capture();
+      await runAuth(['--manual', '--finish'], {
+        env: { ADHD_MCP_CREDENTIALS: credsFile }, tokenUrl,
+        stdin: makeStream(`${redirectUri}/?state=${state}&code=${AUTH_CODE}&scope=https://www.googleapis.com/auth/drive.appdata\n`),
+        stdout: finOut.stream, stderr: finErr.stream,
+        now: () => fakeNow + 5000, skipDriveCheck: true, throwOnError: true,
+      });
+      assert.equal(existsSync(pendingAuthPath(env)), false, 'pending state deleted after use');
+      assert.equal(tokenRequests.length, 1);
+      assert.equal(tokenRequests[0].grant_type, 'authorization_code');
+      assert.equal(tokenRequests[0].code, AUTH_CODE);
+      assert.equal(tokenRequests[0].redirect_uri, redirectUri);
+      assert.equal(tokenRequests[0].client_id, CLIENT_ID);
+      assert.equal(tokenRequests[0].client_secret, CLIENT_SECRET);
+      assert.equal(createHash('sha256').update(tokenRequests[0].code_verifier).digest('base64url'), challenge);
+
+      const saved = JSON.parse(readFileSync(credsFile, 'utf8'));
+      assert.deepEqual(saved, { client_id: CLIENT_ID, client_secret: CLIENT_SECRET, refresh_token: REFRESH_TOKEN });
+      assert.doesNotMatch(finOut.text() + finErr.text(), new RegExp(`${CLIENT_SECRET}|${REFRESH_TOKEN}|${AUTH_CODE}`));
+
+      // 6. Expired pending session fails with manual-auth-expired and cleans up auth-pending.json.
+      await runAuth(['--manual', '--start'], {
+        env: { ADHD_MCP_CREDENTIALS: credsFile }, tokenUrl,
+        stdin: makeStream(''), stdout: capture().stream, stderr: capture().stream,
+        now: () => fakeNow, manualTtlMs: 60_000, skipDriveCheck: true, throwOnError: true,
+      });
+      await assert.rejects(
+        () => runAuth(['--manual', '--finish'], {
+          env: { ADHD_MCP_CREDENTIALS: credsFile }, tokenUrl,
+          stdin: makeStream(''), stdout: capture().stream, stderr: capture().stream,
+          now: () => fakeNow + 61_000, skipDriveCheck: true, throwOnError: true,
+        }),
+        /manual-auth-expired/,
+      );
+      assert.equal(existsSync(pendingAuthPath(env)), false);
+
+      // 7. Google token endpoint returning invalid_grant maps to manual-auth-expired.
+      tokenMode = 'invalid_grant';
+      const s2Out = capture();
+      await runAuth(['--manual', '--start', '--json'], {
+        env: { ADHD_MCP_CREDENTIALS: credsFile }, tokenUrl,
+        stdin: makeStream(''), stdout: s2Out.stream, stderr: capture().stream,
+        now: () => fakeNow, skipDriveCheck: true, throwOnError: true,
+      });
+      const u2 = new URL(JSON.parse(s2Out.text()).authUrl);
+      await assert.rejects(
+        () => runAuth(['--manual', '--finish'], {
+          env: { ADHD_MCP_CREDENTIALS: credsFile }, tokenUrl,
+          stdin: makeStream(`${u2.searchParams.get('redirect_uri')}/?state=${u2.searchParams.get('state')}&code=stale-code\n`),
+          stdout: capture().stream, stderr: capture().stream,
+          now: () => fakeNow + 1000, skipDriveCheck: true, throwOnError: true,
+        }),
+        /manual-auth-expired/,
+      );
+    } finally {
+      fakeTokenServer.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('interactive --manual with Google Cloud --client-file (and rejects web client JSON)', async () => {
+    const { createServer } = await import('node:http');
+    const { PassThrough } = await import('node:stream');
+    const { runAuth } = await import('../mcp/auth.js');
+
+    const CLIENT_ID = '99999-desk.apps.googleusercontent.com';
+    const CLIENT_SECRET = 'GOCSPX-desk-file-secret';
+    const fakeTokenServer = createServer(async (req, res) => {
+      for await (const _ of req) { /* drain */ }
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+        access_token: 'ya29.ok', expires_in: 3600, refresh_token: '1//interactive-rt',
+      }));
+    });
+    await new Promise(r => fakeTokenServer.listen(0, '127.0.0.1', r));
+    const tokenUrl = `http://127.0.0.1:${fakeTokenServer.address().port}/token`;
+
+    const dir = mkdtempSync(join(tmpdir(), 'adhd-client-file-'));
+    const credsFile = join(dir, 'credentials.json');
+    const webJson = join(dir, 'web.json');
+    const deskJson = join(dir, 'desktop.json');
+    writeFileSync(webJson, JSON.stringify({ web: { client_id: CLIENT_ID, client_secret: CLIENT_SECRET } }));
+    writeFileSync(deskJson, JSON.stringify({ installed: { client_id: CLIENT_ID, client_secret: CLIENT_SECRET } }));
+
+    try {
+      // Rejects a Web client JSON with redirect-uri-mismatch.
+      await assert.rejects(
+        () => runAuth(['--manual', '--client-file', webJson], {
+          env: { ADHD_MCP_CREDENTIALS: credsFile }, tokenUrl,
+          stdin: new PassThrough(), stdout: { write: () => true }, stderr: { write: () => true },
+          skipDriveCheck: true, throwOnError: true,
+        }),
+        /redirect-uri-mismatch/,
+      );
+
+      // Accepts a Desktop installed JSON and completes interactive manual flow.
+      const stdin = new PassThrough();
+      let stderrText = '';
+      const stderr = {
+        write(chunk) {
+          stderrText += String(chunk);
+          const m = stderrText.match(/https:\/\/accounts\.google\.com\/o\/oauth2\/v2\/auth\?\S+/);
+          if (m && !stdin.writableEnded) {
+            const u = new URL(m[0]);
+            stdin.end(`${u.searchParams.get('redirect_uri')}/?state=${u.searchParams.get('state')}&code=4/interactive-code\n`);
+          }
+          return true;
+        },
+      };
+      await runAuth(['--manual', '--client-file', deskJson], {
+        env: { ADHD_MCP_CREDENTIALS: credsFile }, tokenUrl,
+        stdin, stdout: { write: () => true }, stderr,
+        skipDriveCheck: true, throwOnError: true,
+      });
+      const saved = JSON.parse(readFileSync(credsFile, 'utf8'));
+      assert.deepEqual(saved, { client_id: CLIENT_ID, client_secret: CLIENT_SECRET, refresh_token: '1//interactive-rt' });
+      assert.doesNotMatch(stderrText, new RegExp(`${CLIENT_SECRET}|1//interactive-rt|4/interactive-code`));
+    } finally {
+      fakeTokenServer.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

@@ -103,3 +103,42 @@ test('npm run keys:file writes a v3 file the Android app can load', async () => 
   assert.equal(phone.store.get('gcalClientSecret'), 'GOCSPX-1');
   assert.throws(() => buildKeysFile({}));
 });
+
+test('locked .adhdkeys round-trip between keys:file (--lock), browser WebCrypto, and mcp/auth.js', async () => {
+  const { createRequire } = await import('node:module');
+  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { buildKeysFile } = createRequire(import.meta.url)('../scripts/make-keys-file.cjs');
+  const { loadClientFromKeysFile } = await import('../mcp/auth.js');
+
+  const pass = 'solar mango velvet compass';
+  const locked = buildKeysFile({ nativeId: DESK, nativeSecret: 'GOCSPX-secret-99', webId: WEB, passphrase: pass });
+  assert.equal(locked.includes('GOCSPX-secret-99'), false, 'secret is encrypted');
+  assert.equal(locked.includes(DESK), false, 'client ID is encrypted');
+
+  // 1. Browser WebCrypto decrypts what Node keys:file encrypted.
+  const phone = makeSandbox({}, { native: true });
+  const res = await phone.cs.openFile(phone.cs.parseFile(locked), pass);
+  assert.equal(res.google, 'native');
+  assert.equal(phone.store.get('gcalClientId'), DESK);
+  assert.equal(phone.store.get('gcalClientSecret'), 'GOCSPX-secret-99');
+
+  // 2. mcp/auth.js decrypts both Node-encrypted and browser-encrypted .adhdkeys files.
+  const dir = mkdtempSync(join(tmpdir(), 'adhd-keys-'));
+  try {
+    const nodeFile = join(dir, 'node.adhdkeys');
+    writeFileSync(nodeFile, locked);
+    const loaded1 = await loadClientFromKeysFile(nodeFile, { passphrase: pass });
+    assert.deepEqual(loaded1, { clientId: DESK, clientSecret: 'GOCSPX-secret-99' });
+    await assert.rejects(() => loadClientFromKeysFile(nodeFile, { passphrase: 'wrong' }), /keys-file-error/);
+
+    const browserLocked = await phone.cs.buildFile(pass);
+    const browserFile = join(dir, 'browser.adhdkeys');
+    writeFileSync(browserFile, browserLocked);
+    const loaded2 = await loadClientFromKeysFile(browserFile, { passphrase: pass });
+    assert.deepEqual(loaded2, { clientId: DESK, clientSecret: 'GOCSPX-secret-99' });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
