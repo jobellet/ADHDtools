@@ -599,60 +599,6 @@ export const OPS = {
     },
   },
 
-  fill_routine_calendar: {
-    description: 'Pre-fill a routine\'s steps as individual calendar events for the next days (default 7), preserving any single-day manual edits and deleted steps. Syncs to Google Calendar when connected.',
-    input: {
-      type: 'object',
-      properties: {
-        id: ID,
-        fromDate: { type: 'string', pattern: DATE_RE, description: 'Start date "YYYY-MM-DD" (default: today).' },
-        days: { type: 'integer', minimum: 1, maximum: 30, description: 'Number of days to fill (default 7).' },
-        ...COMMON_WRITE,
-      },
-      required: ['id'],
-    },
-    plan(input, op, ctx) {
-      const routine = findRoutine(ctx.routines, input.id);
-      if (!routine) {
-        return err('NOT_FOUND', `No routine with id "${input.id}".`, {
-          closestMatches: closestMatches(ctx.routines, input.id, r => r.name, r => r.id),
-        });
-      }
-      if (!routine.startTime || !(routine.weekDays || []).length || !(routine.tasks || []).length) {
-        return err('VALIDATION_ERROR', `Routine "${routine.name}" needs a start time, weekdays, and at least one step before filling calendar events.`);
-      }
-      const fromDate = input.fromDate ? input.fromDate.slice(0, 10) : localDate(ctx.now || new Date());
-      const days = input.days || 7;
-      const plan = planRoutineMaterialization(routine, {
-        fromDate,
-        days,
-        existingEvents: ctx.events || [],
-        deletedIds: ctx.tombstones || [],
-      });
-      const effects = [
-        ...plan.toCreate.map(ev => ({ addEvent: ev })),
-        ...plan.toUpdate.map(({ next }) => ({ updateEvent: next.id, changes: next })),
-        ...plan.toDelete.map(ev => ({ removeRoutineEvent: ev.id })),
-      ];
-      return {
-        effects,
-        message: `Filled "${routine.name}" into calendar (${plan.toCreate.length} created, ${plan.toUpdate.length} updated, ${plan.toDelete.length} removed, ${plan.skippedOverrides.length} single-day override(s) kept).`,
-        routineId: routine.id,
-        created: plan.toCreate.length,
-        updated: plan.toUpdate.length,
-        deleted: plan.toDelete.length,
-        skippedOverrides: plan.skippedOverrides.length,
-        targetId: routine.id,
-        targetKind: 'routine',
-        before: {
-          createdIds: plan.toCreate.map(e => e.id),
-          updatedSnapshots: plan.toUpdate.map(u => clone(u.existing)),
-          deletedSnapshots: plan.toDelete.map(d => clone(d)),
-        },
-      };
-    },
-  },
-
   delete_routine: {
     description: 'Delete a routine permanently. Preview with dryRun first and ask the user.',
     input: { type: 'object', properties: { id: ID, expectedVersion: EXPECTED_VERSION, ...COMMON_WRITE }, required: ['id'] },

@@ -58,7 +58,8 @@ let tasks = loadTasks();
 
 function refreshUrgencyIfStale() {
   try {
-    const today = new Date().toISOString().slice(0, 10);
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     const lastRun = (typeof localStorage !== "undefined" ? localStorage.getItem.bind(localStorage) : () => null)(URGENCY_REFRESH_KEY);
     if (lastRun === today) return;
     let updated = false;
