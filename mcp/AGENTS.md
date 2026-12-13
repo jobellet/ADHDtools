@@ -9,7 +9,7 @@ Node only (no browser, no npm packages). Lets any AI assistant (Muse, Hermes/Ope
 | `http-api.js` | REST (`/api/v1/*`) + auto-generated OpenAPI 3.1 spec and scoped Bearer token parsing (`ADHD_MCP_TOKENS` / `ADHD_MCP_TOKEN`). |
 | `oauth.js` | Optional zero-dependency OAuth 2.1 (RFC 9728 protected-resource metadata, RFC 8414 authorization-server metadata, Dynamic Client Registration `/oauth/register`, PKCE `S256` `/oauth/authorize` + `/oauth/token`), enabled when `ADHD_MCP_PUBLIC_URL` is set. |
 | `store.js` | Where data lives: Google Drive app folder (refresh token from `auth` or env vars) or a local folder (`ADHD_MCP_DATA_DIR`, tests). |
-| `auth.js` | One-time Google sign-in (loopback + PKCE), saves the refresh token in the user's config folder (`credentialsPath()`, mode 600). |
+| `auth.js` | One-time Google sign-in: local loopback + PKCE (default), or remote/headless `--manual` (interactive or two-step `--start`/`--finish` with `pendingAuthPath()`, anti-CSRF `state`, 10-min TTL), with `--client-file` (Google JSON) or `--keys-file` (`.adhdkeys`, plain or AES-256-GCM locked). Saves credentials in `credentialsPath()` (mode 600). |
 | `check.js` | `npm run mcp:check`: tests Node, Google sign-in, the backup, the tools, the AI app's config (Claude Desktop path per OS), starts the server like the AI app does, shows its log. Each ✗ prints a `help()` link. |
 | `coverage.js` | For every TaskStore method, scheduler function, task field, storage key and global: which tool uses it, or why not. Checked by `tests/mcp-coverage.test.js`. |
 

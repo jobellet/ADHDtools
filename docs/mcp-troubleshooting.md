@@ -156,8 +156,34 @@ If the terminal shows **`dquote>`**, a closing `"` is missing (often after pasti
 <a name="auth-timeout"></a>
 ### "This site can't be reached (127.0.0.1)" or "timed out after 5 minutes"
 
-**Why:** after you click **Continue**, Google sends you back to a small page that the command opens on your computer. That page only exists while the command runs (5 minutes).
-**Fix:** run `npm run mcp:auth …` again, keep the terminal open, and finish the Google page within 5 minutes. Open the link on the **same computer** as the terminal.
+**Why:** after you click **Continue**, Google sends you back to a small page that the command opens on your computer. That page only exists while the command runs (5 minutes). (On a remote VM using `--manual`, seeing "This site can't be reached" on `127.0.0.1` is **expected** — just copy the full URL from the address bar.)
+**Fix:** run `npm run mcp:auth …` again, keep the terminal open, and finish the Google page within 5 minutes. Open the link on the **same computer** as the terminal, or use [remote agent sign-in (`--manual`)](mcp.md#remote-machine-or-agent-vm-without-a-browser-muse-hermes-vps).
+
+<a name="keys-file-error"></a>
+### "Could not read / unlock the .adhdkeys file" or "Client file does not contain client_id and client_secret"
+
+**Why:** the `.adhdkeys` or Google Cloud JSON file could not be read, the passphrase was wrong, or the `.adhdkeys` file only holds the browser's *Web application* Client ID (no *Desktop app* client).
+**Fix:**
+1. If you used `--client-file`, download the JSON from [Clients](https://console.cloud.google.com/auth/clients) → your **Desktop app** client → **Download JSON**.
+2. If you used `--keys-file`, create a fresh locked file on your computer with `npm run keys:file -- --lock` (requires a Desktop client already saved locally), transfer it to the VM, and enter the exact same passphrase.
+
+<a name="manual-auth-state-mismatch"></a>
+### "anti-CSRF state does not match" or "Expected the full redirect URL"
+
+**Why:** in `--manual` mode, the bridge checks the `state` parameter in the redirect URL to prevent CSRF attacks. Pasting only the bare `code`, an incomplete URL, or a URL from an older sign-in link fails this check.
+**Fix:** after clicking **Continue** on Google's page (when the browser shows "This site can't be reached"), copy the **entire address** from the browser's address bar (`http://127.0.0.1:…/?state=…&code=…`) and paste it again. Your pending session is still active — you do not need to re-run `--start`.
+
+<a name="manual-auth-expired"></a>
+### "Manual sign-in session expired" or "The authorization code expired or was already used"
+
+**Why:** manual sign-in sessions expire after 10 minutes, and Google authorization codes are single-use and short-lived.
+**Fix:** start a fresh link with `node mcp/server.js auth --manual` (or `node mcp/server.js auth --manual --start`). Your Desktop client ID and secret are already saved in `~/.config/adhd-tools-mcp/credentials.json`, so you do not need `--keys-file` or `--client-file` again.
+
+<a name="manual-auth-no-pending"></a>
+### "No pending manual sign-in session found"
+
+**Why:** `auth --manual --finish` was run without an active session from `--start` (or the session was already used or expired).
+**Fix:** run `node mcp/server.js auth --manual --start` first, open the link it prints, then pipe the full `http://127.0.0.1:…` redirect URL to `node mcp/server.js auth --manual --finish`.
 
 <a name="no-refresh-token"></a>
 ### "Google did not return a refresh token"
