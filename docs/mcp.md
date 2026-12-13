@@ -168,7 +168,7 @@ npm run mcp:check
 
 ## Tools, Resources & Prompts
 
-### Tools (19)
+### Tools (20)
 
 | Tool | Scope | What it does |
 | --- | --- | --- |
@@ -187,6 +187,7 @@ npm run mcp:check
 | `add_routine` | `routines:write` | Create a routine with steps, `start` (`HH:MM`), and `weekDays` (refuses routine overlaps) |
 | `update_routine` | `routines:write` | Edit a routine's name, start, weekdays, or steps (refuses overlaps; warns on upcoming events) |
 | `delete_routine` | `routines:write` | Delete a routine permanently (destructive; preview with `dryRun` and confirm first) |
+| `fill_routine_calendar` | `routines:write` | Pre-fill a routine's steps as individual calendar events for upcoming days (preserves single-day edits; syncs to Google Calendar) |
 | `add_event` | `events:write` | Add a fixed calendar event (never a task; syncs to Google Calendar if connected) |
 | `update_event` | `events:write` | Move, resize, or edit an event (works for both app events and synced Google/ICS events) |
 | `delete_event` | `events:write` | Delete an event and prevent Google/ICS re-sync from bringing it back |

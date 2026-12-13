@@ -1,4 +1,5 @@
 // sync-merge.js — pure merge logic for syncing a Drive backup with local data.
+import { migrateRoutine } from './routine-events.js';
 // Three conflict levels, from most common to rarest:
 //   1. identical items        → skipped silently
 //   2. same id, both changed  → most recent updatedAt wins automatically
@@ -62,6 +63,7 @@ function isDeleted(item, deletedIds) {
     item.uid ? `cal:${item.uid}` : null,
     item.id ? `cal:${item.id}` : null,
     item.gcalEventId ? `cal:${item.gcalEventId}` : null,
+    item.routineId && item.routineStepId && item.routineDate ? `rstep:${item.routineId}:${item.routineStepId}:${item.routineDate}` : null,
   ].some(tok => tok && deletedIds.has(tok));
 }
 
@@ -154,6 +156,12 @@ function isSameCalendarEvent(a, b) {
     const startB = (b.instanceStart || b.start || '').slice(0, 16);
     if (!startA || !startB || startA === startB) return true;
   }
+  if (a.routineId && b.routineId && a.routineStepId && b.routineStepId && a.routineDate && b.routineDate
+    && String(a.routineId) === String(b.routineId)
+    && String(a.routineStepId) === String(b.routineStepId)
+    && a.routineDate === b.routineDate) {
+    return true;
+  }
   const idA = a.id || a.hash;
   const idB = b.id || b.hash;
   if (idA && idB && idA === idB) return true;
@@ -192,6 +200,10 @@ function deduplicateCalendarEvents(list) {
 export function mergeArrayKey(key, importedVal, existingVal, context = {}) {
   const existingKeyTs = parseTs(context.storageLog?.[key]);
   const importedKeyTs = parseTs(context.importedStorageLog?.[key]);
+  if (key === ROUTINE_KEY) {
+    existingVal = (existingVal || []).map((r, i) => migrateRoutine(r, i));
+    importedVal = (importedVal || []).map((r, i) => migrateRoutine(r, i));
+  }
   const result = {
     merged: [...existingVal],
     added: 0,

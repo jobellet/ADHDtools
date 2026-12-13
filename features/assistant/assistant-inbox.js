@@ -106,6 +106,16 @@
       flags.events = true;
       const target = updated || (beforeEv ? { ...beforeEv, ...e.changes } : null);
       if (target?.gcalEventId) gcalQueue.push({ action: 'update', event: target });
+    } else if (e.removeRoutineEvent) {
+      const beforeEv = findEventLocal(e.removeRoutineEvent);
+      if (window.CalendarTool?.deleteEvent) {
+        window.CalendarTool.deleteEvent(e.removeRoutineEvent, { tombstone: false });
+      } else {
+        const list = readList(EVENTS_KEY).filter(ev => ev && ev.id !== e.removeRoutineEvent);
+        localStorage.setItem(EVENTS_KEY, JSON.stringify(list));
+      }
+      flags.events = true;
+      if (beforeEv?.gcalEventId) gcalQueue.push({ action: 'delete', event: beforeEv });
     } else if (e.deleteEvent) {
       const beforeEv = findEventLocal(e.deleteEvent);
       if (window.CalendarTool?.deleteEvent) {
@@ -132,6 +142,7 @@
               gcalEventId: res.gcalEventId,
               gcalCalendarId: res.gcalCalendarId || 'primary',
               uid: res.uid,
+              localOverride: item.event.localOverride ?? true,
             });
           }
         } else if (item.action === 'update') {
@@ -152,6 +163,7 @@
       tasks: window.TaskStore.getAllTasks(),
       routines: readList(ROUTINES_KEY),
       events: readList(EVENTS_KEY),
+      tombstones: readList(DELETED_KEY),
       audit: ledger,
       user: window.UserContext?.getActiveUser?.() || null,
       onConflict,

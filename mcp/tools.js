@@ -19,6 +19,7 @@ globalThis.localStorage = {
 };
 const scheduler = await import('../core/scheduler.js');
 const { isPassiveOrAllDay } = await import('../core/task-model.js');
+const { migrateRoutinesList } = await import('../core/routine-events.js');
 const ops = await import('../core/assistant-ops.js');
 const { OPS, INBOX_FILENAME, APPLIED_KEY, makeOp, planOp, applyEffects, pendingOps, emptyInbox, clock, localDate, entityVersion } = ops;
 
@@ -83,6 +84,7 @@ export const TOOL_SCOPES = {
   add_routine: 'routines:write',
   update_routine: 'routines:write',
   delete_routine: 'routines:write',
+  fill_routine_calendar: 'routines:write',
   add_event: 'events:write',
   update_event: 'events:write',
   delete_event: 'events:write',
@@ -112,7 +114,7 @@ export async function loadState(store, now = new Date()) {
   const tombstones = asList(data['adhd-deleted-tasks']);
   const dead = new Set(tombstones.map(x => x?.id).filter(Boolean));
   const tasks = asList(data['adhd-unified-tasks']).filter(t => t && !dead.has(t.hash) && !dead.has(t.id));
-  const routines = asList(data['adhd-tool-routines']).filter(r => r && !dead.has(`routine:${r.id}`));
+  const routines = migrateRoutinesList(asList(data['adhd-tool-routines'])).filter(r => r && !dead.has(`routine:${r.id}`));
   const events = asList(data['adhd-calendar-events']).filter(ev => ev && !isEventTombstoned(ev, dead));
   const routineRuns = data['adhd-routine-runs'] || {};
   const audit = asList(data[APPLIED_KEY]).map(x => ({ ...x }));
@@ -164,6 +166,7 @@ function context(state, onConflict) {
     tasks: active(state),
     routines: state.routines,
     events: state.events,
+    tombstones: state.tombstones,
     audit: state.audit,
     user: state.activeUser,
     onConflict,
@@ -228,6 +231,12 @@ function eventView(ev) {
   if (ev.location) view.location = ev.location;
   if (ev.description) view.notes = ev.description;
   if (ev.recurrence) view.recurrence = ev.recurrence;
+  if (ev.routineId) {
+    view.routineId = ev.routineId;
+    if (ev.routineName) view.routineName = ev.routineName;
+    if (ev.routineStepId) view.routineStepId = ev.routineStepId;
+    if (ev.routineDate) view.routineDate = ev.routineDate;
+  }
   return view;
 }
 
@@ -329,6 +338,7 @@ const TOOL_TITLES = {
   add_routine: 'Add Routine',
   update_routine: 'Update Routine',
   delete_routine: 'Delete Routine',
+  fill_routine_calendar: 'Fill Routine Into Calendar',
   add_event: 'Add Calendar Event',
   update_event: 'Update Calendar Event',
   delete_event: 'Delete Calendar Event',
@@ -415,8 +425,15 @@ export const READ_TOOLS = {
           start: r.startTime || null,
           weekDays: (r.weekDays || []).map(Number),
           days: (r.weekDays || []).map(d => days[Number(d)]),
-          steps: (r.tasks || []).map(s => ({ ...(s.id ? { id: s.id } : {}), name: s.name, minutes: Number(s.duration) || 0 })),
+          steps: (r.tasks || []).map(s => ({
+            ...(s.id ? { id: s.id } : {}),
+            name: s.name,
+            minutes: Number(s.duration) || 0,
+            ...(s.location ? { location: s.location } : {}),
+            ...(s.notes ? { notes: s.notes } : {}),
+          })),
           showStepsInDayView: r.showTasksInDayView !== false,
+          syncToCalendar: Boolean(r.syncToCalendar),
           bookedMinutes: scheduler.routineBookedMinutes(r, bufferPercent),
           version: entityVersion(r),
         })),

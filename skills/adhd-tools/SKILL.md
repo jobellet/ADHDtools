@@ -42,6 +42,11 @@ You are helping a person with ADHD organize their day in **ADHD Tools Hub**. You
 2. Build the updated `steps` array (preserving existing step `id`s where unchanged) and/or new `start` / `weekDays`.
 3. Call `update_routine` with `expectedVersion` and `dryRun: true` first to verify `bookedMinutes` (steps + buffer), check for `ROUTINE_CONFLICT` with other routines, and inspect any upcoming `warnings`.
 4. Confirm/apply with `dryRun: false` and share the `changeId` (in case they want to undo).
+5. If `syncToCalendar` is enabled (or the user wants the updated routine reflected in Google Calendar for the week), call `fill_routine_calendar` with the routine `id` — it updates future unedited days while keeping any single-day adaptations intact.
+
+### 3. Adapting One Step on One Day (Without Changing the Routine)
+1. Call `list_events` for that day: materialized routine steps carry `routineId`, `routineStepId`, and `routineDate`.
+2. Call `update_event` or `delete_event` on that specific event's `id`. Only that single day changes (and syncs to Google Calendar); other days and the routine template remain untouched.
 
 ### 3. Moving an Event Around Conflicts
 1. Call `list_events` (with `from`, `to`, or `search`) to get the event `id`, current `minutes`, and `version`.

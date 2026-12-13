@@ -5,6 +5,7 @@
 //   - features/assistant/assistant-inbox.js (the app) applies it for real
 // Pure: no DOM, no storage. Time checks come in through `ctx` (UnifiedScheduler functions).
 import { createTask, updateTask, markTaskCompleted } from './task-model.js';
+import { normalizeRoutineStep, planRoutineMaterialization } from './routine-events.js';
 
 export const INBOX_FILENAME = 'adhd-tools-assistant-inbox.json';
 export const APPLIED_KEY = 'adhd-assistant-applied'; // ledger of applied op ids (app side)
@@ -280,6 +281,8 @@ const ROUTINE_STEP = {
     id: { type: 'string', minLength: 1, description: 'Optional step id.' },
     name: { type: 'string', minLength: 1, maxLength: 200, description: 'Step name.' },
     minutes: { type: 'integer', minimum: 1, maximum: 480, description: 'Step length in minutes.' },
+    location: { type: 'string', maxLength: 200, description: 'Optional location.' },
+    notes: { type: 'string', maxLength: 1000, description: 'Optional step notes.' },
   },
   required: ['name', 'minutes'],
 };
@@ -295,9 +298,10 @@ const ROUTINE_FIELDS = {
   steps: {
     type: 'array', minItems: 1, maxItems: MAX_ROUTINE_STEPS,
     items: ROUTINE_STEP,
-    description: 'Ordered steps in the routine.',
+    description: 'Ordered steps in the routine (Task/Event-compatible).',
   },
   showStepsInDayView: { type: 'boolean', description: 'Show individual steps in the day planner timeline (default true).' },
+  syncToCalendar: { type: 'boolean', description: 'Pre-fill routine steps as individual day calendar events for the next 7 days.' },
 };
 
 const EVENT_FIELDS = {
@@ -497,11 +501,13 @@ export const OPS = {
     },
     assignIds: input => ({ routine: newId('r'), steps: (input.steps || []).map(() => newId('st')) }),
     plan(input, op, ctx) {
-      const steps = input.steps.map((s, i) => ({
+      const steps = input.steps.map((s, i) => normalizeRoutineStep({
         id: s.id || op.ids.steps?.[i] || newId('st'),
         name: s.name.trim(),
         duration: s.minutes,
-      }));
+        location: s.location || '',
+        notes: s.notes || '',
+      }, { id: op.ids.routine }, i));
       const weekDays = [...new Set(input.weekDays.map(Number))].sort((a, b) => a - b);
       const routine = {
         id: op.ids.routine,
@@ -511,6 +517,7 @@ export const OPS = {
         tasks: steps,
         totalDuration: steps.reduce((sum, s) => sum + s.duration, 0),
         showTasksInDayView: input.showStepsInDayView !== false,
+        syncToCalendar: Boolean(input.syncToCalendar),
         updatedAt: op.createdAt || new Date().toISOString(),
       };
       const check = checkRoutinePlacement(routine, ctx.routines, ctx.routineBufferPercent, ctx.findRoutineConflicts);
@@ -540,6 +547,7 @@ export const OPS = {
         weekDays: ROUTINE_FIELDS.weekDays,
         steps: ROUTINE_FIELDS.steps,
         showStepsInDayView: ROUTINE_FIELDS.showStepsInDayView,
+        syncToCalendar: ROUTINE_FIELDS.syncToCalendar,
         expectedVersion: EXPECTED_VERSION,
         ...COMMON_WRITE,
       },
@@ -560,12 +568,15 @@ export const OPS = {
       if ('start' in input) changes.startTime = input.start;
       if ('weekDays' in input) changes.weekDays = [...new Set(input.weekDays.map(Number))].sort((a, b) => a - b);
       if ('showStepsInDayView' in input) changes.showTasksInDayView = Boolean(input.showStepsInDayView);
+      if ('syncToCalendar' in input) changes.syncToCalendar = Boolean(input.syncToCalendar);
       if ('steps' in input) {
-        changes.tasks = input.steps.map((s, i) => ({
+        changes.tasks = input.steps.map((s, i) => normalizeRoutineStep({
           id: s.id || op.ids.steps?.[i] || newId('st'),
           name: s.name.trim(),
           duration: s.minutes,
-        }));
+          location: s.location || '',
+          notes: s.notes || '',
+        }, routine, i));
         changes.totalDuration = changes.tasks.reduce((sum, s) => sum + s.duration, 0);
       }
       if (!Object.keys(changes).length) return err('VALIDATION_ERROR', 'Nothing to change.');
@@ -584,6 +595,60 @@ export const OPS = {
         targetId: routine.id,
         targetKind: 'routine',
         before: clone(routine),
+      };
+    },
+  },
+
+  fill_routine_calendar: {
+    description: 'Pre-fill a routine\'s steps as individual calendar events for the next days (default 7), preserving any single-day manual edits and deleted steps. Syncs to Google Calendar when connected.',
+    input: {
+      type: 'object',
+      properties: {
+        id: ID,
+        fromDate: { type: 'string', pattern: DATE_RE, description: 'Start date "YYYY-MM-DD" (default: today).' },
+        days: { type: 'integer', minimum: 1, maximum: 30, description: 'Number of days to fill (default 7).' },
+        ...COMMON_WRITE,
+      },
+      required: ['id'],
+    },
+    plan(input, op, ctx) {
+      const routine = findRoutine(ctx.routines, input.id);
+      if (!routine) {
+        return err('NOT_FOUND', `No routine with id "${input.id}".`, {
+          closestMatches: closestMatches(ctx.routines, input.id, r => r.name, r => r.id),
+        });
+      }
+      if (!routine.startTime || !(routine.weekDays || []).length || !(routine.tasks || []).length) {
+        return err('VALIDATION_ERROR', `Routine "${routine.name}" needs a start time, weekdays, and at least one step before filling calendar events.`);
+      }
+      const fromDate = input.fromDate ? input.fromDate.slice(0, 10) : localDate(ctx.now || new Date());
+      const days = input.days || 7;
+      const plan = planRoutineMaterialization(routine, {
+        fromDate,
+        days,
+        existingEvents: ctx.events || [],
+        deletedIds: ctx.tombstones || [],
+      });
+      const effects = [
+        ...plan.toCreate.map(ev => ({ addEvent: ev })),
+        ...plan.toUpdate.map(({ next }) => ({ updateEvent: next.id, changes: next })),
+        ...plan.toDelete.map(ev => ({ removeRoutineEvent: ev.id })),
+      ];
+      return {
+        effects,
+        message: `Filled "${routine.name}" into calendar (${plan.toCreate.length} created, ${plan.toUpdate.length} updated, ${plan.toDelete.length} removed, ${plan.skippedOverrides.length} single-day override(s) kept).`,
+        routineId: routine.id,
+        created: plan.toCreate.length,
+        updated: plan.toUpdate.length,
+        deleted: plan.toDelete.length,
+        skippedOverrides: plan.skippedOverrides.length,
+        targetId: routine.id,
+        targetKind: 'routine',
+        before: {
+          createdIds: plan.toCreate.map(e => e.id),
+          updatedSnapshots: plan.toUpdate.map(u => clone(u.existing)),
+          deletedSnapshots: plan.toDelete.map(d => clone(d)),
+        },
       };
     },
   },
@@ -607,6 +672,60 @@ export const OPS = {
         targetId: routine.id,
         targetKind: 'routine',
         before: clone(routine),
+      };
+    },
+  },
+
+  fill_routine_calendar: {
+    description: 'Pre-fill a routine\'s steps as individual calendar events for the next days (default 7), preserving any single-day manual edits and deleted steps. Syncs to Google Calendar when connected.',
+    input: {
+      type: 'object',
+      properties: {
+        id: ID,
+        fromDate: { type: 'string', pattern: DATE_RE, description: 'Start date "YYYY-MM-DD" (default: today).' },
+        days: { type: 'integer', minimum: 1, maximum: 30, description: 'Number of days to fill (default 7).' },
+        ...COMMON_WRITE,
+      },
+      required: ['id'],
+    },
+    plan(input, op, ctx) {
+      const routine = findRoutine(ctx.routines, input.id);
+      if (!routine) {
+        return err('NOT_FOUND', `No routine with id "${input.id}".`, {
+          closestMatches: closestMatches(ctx.routines, input.id, r => r.name, r => r.id),
+        });
+      }
+      if (!routine.startTime || !(routine.weekDays || []).length || !(routine.tasks || []).length) {
+        return err('VALIDATION_ERROR', `Routine "${routine.name}" needs a start time, weekdays, and at least one step before filling calendar events.`);
+      }
+      const fromDate = input.fromDate ? input.fromDate.slice(0, 10) : localDate(ctx.now || new Date());
+      const days = input.days || 7;
+      const plan = planRoutineMaterialization(routine, {
+        fromDate,
+        days,
+        existingEvents: ctx.events || [],
+        deletedIds: ctx.tombstones || [],
+      });
+      const effects = [
+        ...plan.toCreate.map(ev => ({ addEvent: ev })),
+        ...plan.toUpdate.map(({ next }) => ({ updateEvent: next.id, changes: next })),
+        ...plan.toDelete.map(ev => ({ removeRoutineEvent: ev.id })),
+      ];
+      return {
+        effects,
+        message: `Filled "${routine.name}" into calendar (${plan.toCreate.length} created, ${plan.toUpdate.length} updated, ${plan.toDelete.length} removed, ${plan.skippedOverrides.length} single-day override(s) kept).`,
+        routineId: routine.id,
+        created: plan.toCreate.length,
+        updated: plan.toUpdate.length,
+        deleted: plan.toDelete.length,
+        skippedOverrides: plan.skippedOverrides.length,
+        targetId: routine.id,
+        targetKind: 'routine',
+        before: {
+          createdIds: plan.toCreate.map(e => e.id),
+          updatedSnapshots: plan.toUpdate.map(u => clone(u.existing)),
+          deletedSnapshots: plan.toDelete.map(d => clone(d)),
+        },
       };
     },
   },
@@ -818,6 +937,14 @@ export const OPS = {
         }
         return { effects: [{ addEvent: before }], message: `Restored event "${before.title || targetId}".`, undoneChangeId: input.changeId };
       }
+      if (tool === 'fill_routine_calendar' && before) {
+        const effects = [
+          ...(before.createdIds || []).map(id => ({ removeRoutineEvent: id })),
+          ...(before.updatedSnapshots || []).map(ev => ({ updateEvent: ev.id, changes: ev })),
+          ...(before.deletedSnapshots || []).map(ev => ({ addEvent: ev })),
+        ];
+        return { effects, message: `Undid fill_routine_calendar on "${targetId}".`, undoneChangeId: input.changeId };
+      }
       return err('UNDO_UNAVAILABLE', `Change "${input.changeId}" (${tool}) does not have an undo snapshot.`);
     },
   },
@@ -931,7 +1058,11 @@ export function applyEffects({ tasks = [], tombstones = [], routines = [], event
       eventList = [...eventList.filter(x => x.id !== ev.id), ev];
       dead = dead.filter(x => !eventTokens(ev).includes(x.id) && x.id !== `cal:${ev.id}`);
     } else if (e.updateEvent) {
-      eventList = eventList.map(ev => (String(ev.id) === String(e.updateEvent) ? { ...ev, ...e.changes, localOverride: true, updatedAt: e.changes.updatedAt || ts } : ev));
+      eventList = eventList.map(ev => (String(ev.id) === String(e.updateEvent)
+        ? { ...ev, ...e.changes, localOverride: e.changes?.localOverride !== undefined ? Boolean(e.changes.localOverride) : true, updatedAt: e.changes.updatedAt || ts }
+        : ev));
+    } else if (e.removeRoutineEvent) {
+      eventList = eventList.filter(ev => String(ev.id) !== String(e.removeRoutineEvent));
     } else if (e.deleteEvent) {
       const target = findEvent(eventList, e.deleteEvent);
       const toks = target ? eventTokens(target) : [String(e.deleteEvent)];

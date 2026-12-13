@@ -88,6 +88,7 @@
       ev.uid ? `cal:${ev.uid}` : null,
       ev.id ? `cal:${ev.id}` : null,
       ev.gcalEventId ? `cal:${ev.gcalEventId}` : null,
+      (ev.routineId && ev.routineStepId && ev.routineDate) ? `rstep:${ev.routineId}:${ev.routineStepId}:${ev.routineDate}` : null,
       computeCalendarTaskHash(ev),
       ev.instanceStart && ev.instanceStart !== ev.start ? computeCalendarTaskHash(ev, ev.instanceStart, ev.instanceEnd || ev.end) : null,
     ];
@@ -258,7 +259,7 @@
     return null;
   }
 
-  function removeEventAndRecordTombstone(idOrHash) {
+  function removeEventAndRecordTombstone(idOrHash, { tombstone = true } = {}) {
     if (!idOrHash) return [];
     if (!events.length) events = loadEvents();
     const target = typeof idOrHash === 'object' ? findEventByHash(idOrHash.calendarInstanceId || idOrHash.id || idOrHash.uid) || idOrHash : findEventByHash(idOrHash);
@@ -273,29 +274,31 @@
       if (target && target.title && ev.title === target.title && (ev.start || '').slice(0, 16) === (target.start || '').slice(0, 16)) return true;
       return false;
     });
-    const tombstoneIds = new Set(matchSet);
-    removed.forEach(ev => {
-      eventIdentityTokens(ev).forEach(tok => tombstoneIds.add(tok));
-    });
-    if (window.TaskStore?.getAllTasks && window.TaskStore?.deleteTasks) {
-      const matchingTasks = window.TaskStore.getAllTasks().filter(t => {
-        if (tombstoneIds.has(t.hash) || tombstoneIds.has(t.id)) return true;
-        if (!t.isCalendarEvent && t.source !== 'calendar-import' && t.source !== 'calendar') return false;
-        return removed.some(ev => {
-          const sameTitle = (t.name === ev.title || t.text === ev.title || t.name === ev.rawTitle);
-          const tStart = (t.plannerDate || '').slice(0, 16);
-          const evStart = (ev.start || '').slice(0, 16);
-          const instStart = (ev.instanceStart || '').slice(0, 16);
-          return sameTitle && (!tStart || tStart === evStart || (instStart && tStart === instStart));
-        });
+    if (tombstone) {
+      const tombstoneIds = new Set(matchSet);
+      removed.forEach(ev => {
+        eventIdentityTokens(ev).forEach(tok => tombstoneIds.add(tok));
       });
-      if (matchingTasks.length) {
-        const taskHashes = matchingTasks.map(t => t.hash || t.id).filter(Boolean);
-        taskHashes.forEach(h => tombstoneIds.add(h));
-        window.TaskStore.deleteTasks(taskHashes);
+      if (window.TaskStore?.getAllTasks && window.TaskStore?.deleteTasks) {
+        const matchingTasks = window.TaskStore.getAllTasks().filter(t => {
+          if (tombstoneIds.has(t.hash) || tombstoneIds.has(t.id)) return true;
+          if (!t.isCalendarEvent && t.source !== 'calendar-import' && t.source !== 'calendar') return false;
+          return removed.some(ev => {
+            const sameTitle = (t.name === ev.title || t.text === ev.title || t.name === ev.rawTitle);
+            const tStart = (t.plannerDate || '').slice(0, 16);
+            const evStart = (ev.start || '').slice(0, 16);
+            const instStart = (ev.instanceStart || '').slice(0, 16);
+            return sameTitle && (!tStart || tStart === evStart || (instStart && tStart === instStart));
+          });
+        });
+        if (matchingTasks.length) {
+          const taskHashes = matchingTasks.map(t => t.hash || t.id).filter(Boolean);
+          taskHashes.forEach(h => tombstoneIds.add(h));
+          window.TaskStore.deleteTasks(taskHashes);
+        }
       }
+      recordDeletedIds([...tombstoneIds]);
     }
-    recordDeletedIds([...tombstoneIds]);
     if (removed.length) {
       events = events.filter(ev => !removed.includes(ev));
       saveEvents(events);
@@ -330,9 +333,15 @@
     if (updates.gcalEventId !== undefined) ev.gcalEventId = updates.gcalEventId;
     if (updates.gcalCalendarId !== undefined) ev.gcalCalendarId = updates.gcalCalendarId;
     if (updates.uid !== undefined) { ev.uid = updates.uid; ev.calendarUid = updates.uid; }
+    if (updates.routineId !== undefined) ev.routineId = updates.routineId;
+    if (updates.routineName !== undefined) ev.routineName = updates.routineName;
+    if (updates.routineStepId !== undefined) ev.routineStepId = updates.routineStepId;
+    if (updates.routineStepIndex !== undefined) ev.routineStepIndex = updates.routineStepIndex;
+    if (updates.routineDate !== undefined) ev.routineDate = updates.routineDate;
+    if (updates.source !== undefined) ev.source = updates.source;
     if (updates.isFixed !== undefined) ev.isFixed = updates.isFixed;
     if (updates.notATask !== undefined) ev.notATask = updates.notATask;
-    ev.localOverride = true;
+    ev.localOverride = updates.localOverride !== undefined ? Boolean(updates.localOverride) : true;
     ev.updatedAt = new Date().toISOString();
     normalizeEvent(ev);
     saveEvents(events);
@@ -659,14 +668,17 @@
   function removeDuplicateEvents(evts) {
     const byKey = new Map();
     const byGcal = new Map();
+    const byRstep = new Map();
     evts.forEach(ev => {
       if (!ev) return;
       const gcalKey = ev.gcalEventId ? `gcal:${ev.gcalEventId}:${(ev.instanceStart || ev.start || '').slice(0, 16)}` : null;
-      const key = (gcalKey && byGcal.get(gcalKey)) || ev.calendarInstanceId || `${ev.title}|${(ev.start || '').slice(0, 16)}|${(ev.end || '').slice(0, 16)}`;
+      const rstepKey = (ev.routineId && ev.routineStepId && ev.routineDate) ? `rstep:${ev.routineId}:${ev.routineStepId}:${ev.routineDate}` : null;
+      const key = (rstepKey && byRstep.get(rstepKey)) || (gcalKey && byGcal.get(gcalKey)) || ev.calendarInstanceId || `${ev.title}|${(ev.start || '').slice(0, 16)}|${(ev.end || '').slice(0, 16)}`;
       const existing = byKey.get(key);
       if (!existing) {
         byKey.set(key, ev);
         if (gcalKey) byGcal.set(gcalKey, key);
+        if (rstepKey) byRstep.set(rstepKey, key);
         return;
       }
       const overrideNew = Boolean(ev.localOverride || ev.notATask);
@@ -688,7 +700,8 @@
     const byIdentity = new Map();
     existing.forEach(ev => {
       merged.set(getKey(ev), ev);
-      [ev.calendarInstanceId, ev.calendarUid, ev.uid, ev.gcalEventId, ev.id].filter(Boolean).forEach(identity => {
+      const rstep = (ev.routineId && ev.routineStepId && ev.routineDate) ? `rstep:${ev.routineId}:${ev.routineStepId}:${ev.routineDate}` : null;
+      [ev.calendarInstanceId, ev.calendarUid, ev.uid, ev.gcalEventId, rstep, ev.id].filter(Boolean).forEach(identity => {
         if (!byIdentity.has(identity) || ev.localOverride) byIdentity.set(identity, ev);
       });
     });
@@ -699,14 +712,30 @@
       const key = getKey(ev);
       const current = merged.get(key);
       if (current && current.localOverride) return;
+      const rstep = (ev.routineId && ev.routineStepId && ev.routineDate) ? `rstep:${ev.routineId}:${ev.routineStepId}:${ev.routineDate}` : null;
       // A locally moved/edited event (localOverride) is the same event as the
       // incoming one (same calendar identity): the sync must not bring the
       // original time back as a duplicate.
-      const mine = [ev.calendarInstanceId, ev.calendarUid, ev.uid, ev.gcalEventId, ev.id]
+      const mine = [ev.calendarInstanceId, ev.calendarUid, ev.uid, ev.gcalEventId, rstep, ev.id]
         .filter(Boolean)
         .map(id => byIdentity.get(id))
         .find(Boolean);
       if (mine && mine.localOverride) return;
+      if (mine) {
+        merged.delete(getKey(mine));
+        if (mine.routineId) {
+          ev.routineId = mine.routineId;
+          ev.routineName = mine.routineName;
+          ev.routineStepId = mine.routineStepId;
+          ev.routineStepIndex = mine.routineStepIndex;
+          ev.routineDate = mine.routineDate;
+          ev.source = mine.source || 'routine-event';
+          const changedOnRemote = (ev.title || '') !== (mine.title || '')
+            || String(ev.start || '').slice(0, 16) !== String(mine.start || '').slice(0, 16)
+            || String(ev.end || '').slice(0, 16) !== String(mine.end || '').slice(0, 16);
+          if (changedOnRemote) ev.localOverride = true;
+        }
+      }
       merged.set(key, ev);
     });
 
@@ -1026,6 +1055,7 @@
     let anyChanged = false;
 
     importedEvents.forEach(ev => {
+      if (ev.source === 'routine-event' || ev.routineId) return;
       const start = ev.start || ev.instanceStart;
       if (!start) return;
       const end = ev.end || ev.instanceEnd;
@@ -1098,8 +1128,8 @@
       window.dispatchEvent(new Event('scheduleNeedsRefresh'));
       return ev;
     },
-    deleteEvent(idOrHash) {
-      return removeEventAndRecordTombstone(idOrHash);
+    deleteEvent(idOrHash, opts) {
+      return removeEventAndRecordTombstone(idOrHash, opts);
     },
     updateEvent: updateCalendarEvent,
     isPassiveEvent(task) {

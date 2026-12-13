@@ -505,7 +505,12 @@ function moveOrUpdateCalendarEvent(calEv, updates = {}) {
     const key = calEv.calendarInstanceId || calEv.id || calEv.uid || calEv.calendarUid;
     if (window.CalendarTool?.updateEvent) {
         const res = window.CalendarTool.updateEvent(key || calEv, updates);
-        if (res) return res;
+        if (res) {
+            if (res.gcalEventId && window.GoogleCalendarSync?.isConnected?.()) {
+                window.GoogleCalendarSync.updateEvent(res).catch(err => console.warn('GCal event update skipped:', err.message));
+            }
+            return res;
+        }
     }
     try {
         const list = JSON.parse(localStorage.getItem('adhd-calendar-events') || '[]');
@@ -521,6 +526,9 @@ function moveOrUpdateCalendarEvent(calEv, updates = {}) {
         window.EventBus?.dispatchEvent(new Event('calendarEventsUpdated'));
         window.EventBus?.dispatchEvent(new Event('dataChanged'));
         window.dispatchEvent(new Event('scheduleNeedsRefresh'));
+        if (target.gcalEventId && window.GoogleCalendarSync?.isConnected?.()) {
+            window.GoogleCalendarSync.updateEvent(target).catch(err => console.warn('GCal event update skipped:', err.message));
+        }
         return target;
     } catch {
         return null;
@@ -529,6 +537,9 @@ function moveOrUpdateCalendarEvent(calEv, updates = {}) {
 
 function deleteCalendarEvent(calEv) {
     if (!calEv) return;
+    if (calEv.gcalEventId && window.GoogleCalendarSync?.isConnected?.()) {
+        window.GoogleCalendarSync.deleteEvent(calEv).catch(err => console.warn('GCal event delete skipped:', err.message));
+    }
     const key = calEv.calendarInstanceId || calEv.id || calEv.uid || calEv.calendarUid;
     if (window.CalendarTool?.deleteEvent) {
         window.CalendarTool.deleteEvent(key || calEv);

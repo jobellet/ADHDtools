@@ -230,21 +230,30 @@ document.addEventListener('DOMContentLoaded', function () {
                 const items = await fetchEventsForCalendar(token, calId, timeMin, timeMax);
                 const mapped = items
                     .filter(ev => ev.status !== 'cancelled' && (ev.start?.dateTime || ev.start?.date))
-                    .map(ev => ({
-                        uid: ev.iCalUID || ev.id,
-                        gcalEventId: ev.id,
-                        gcalCalendarId: calId,
-                        title: ev.summary || '(no title)',
-                        description: ev.description || '',
-                        location: ev.location || '',
-                        start: toLocalNaive(ev.start),
-                        end: toLocalNaive(ev.end),
-                        isAllDay: !!ev.start?.date,
-                        isCalendarEvent: true,
-                        isActionable: false,
-                        points: 0,
-                        type: 'event'
-                    }));
+                    .map(ev => {
+                        const priv = ev.extendedProperties?.private || {};
+                        return {
+                            uid: ev.iCalUID || ev.id,
+                            gcalEventId: ev.id,
+                            gcalCalendarId: calId,
+                            title: ev.summary || '(no title)',
+                            description: ev.description || '',
+                            location: ev.location || '',
+                            start: toLocalNaive(ev.start),
+                            end: toLocalNaive(ev.end),
+                            isAllDay: !!ev.start?.date,
+                            isCalendarEvent: true,
+                            isActionable: false,
+                            points: 0,
+                            type: 'event',
+                            ...(priv.adhdRoutineId ? {
+                                routineId: priv.adhdRoutineId,
+                                routineStepId: priv.adhdRoutineStepId || '',
+                                routineDate: priv.adhdRoutineDate || '',
+                                source: 'routine-event',
+                            } : {}),
+                        };
+                    });
                 if (window.CalendarTool?.ingestExternalEvents) {
                     total += window.CalendarTool.ingestExternalEvents(mapped);
                 }
@@ -370,19 +379,36 @@ document.addEventListener('DOMContentLoaded', function () {
         };
     }
 
-    async function getSilentToken() {
-        if (localStorage.getItem(CONNECTED_FLAG_KEY) !== 'true') return null;
-        return window.GoogleAuth?.getAccessToken?.(SCOPES, { interactive: false }) || null;
+    async function getSilentToken(interactive = false) {
+        if (!interactive && localStorage.getItem(CONNECTED_FLAG_KEY) !== 'true') return null;
+        if (!interactive && !window.GoogleAuth?.hasSession?.(SCOPES)) return null;
+        return window.GoogleAuth?.getAccessToken?.(SCOPES, { interactive }) || null;
+    }
+
+    function gcalExtendedProps(ev) {
+        if (!ev?.routineId) return undefined;
+        return {
+            private: {
+                adhdManaged: '1',
+                adhdRoutineId: String(ev.routineId),
+                ...(ev.routineStepId ? { adhdRoutineStepId: String(ev.routineStepId) } : {}),
+                ...(ev.routineDate ? { adhdRoutineDate: String(ev.routineDate) } : {}),
+            },
+        };
     }
 
     window.GoogleCalendarSync = {
         isConnected() {
             return localStorage.getItem(CONNECTED_FLAG_KEY) === 'true';
         },
-        async createEvent(ev) {
-            const token = await getSilentToken();
+        hasActiveSession() {
+            return Boolean(window.GoogleAuth?.hasSession?.(SCOPES));
+        },
+        async createEvent(ev, { interactive = false } = {}) {
+            const token = await getSilentToken(interactive);
             if (!token) return { ok: false, skipped: true };
             const times = toGCalTimes(ev);
+            const extendedProperties = gcalExtendedProps(ev);
             const resp = await fetch(`${API_BASE}/calendars/primary/events`, {
                 method: 'POST',
                 headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -391,19 +417,21 @@ document.addEventListener('DOMContentLoaded', function () {
                     description: ev.description || '',
                     location: ev.location || '',
                     ...times,
+                    ...(extendedProperties ? { extendedProperties } : {}),
                 }),
             });
             if (!resp.ok) throw new Error(`Google Calendar create ${resp.status}`);
             const data = await resp.json();
             return { ok: true, gcalEventId: data.id, uid: data.iCalUID || data.id, gcalCalendarId: 'primary' };
         },
-        async updateEvent(ev) {
+        async updateEvent(ev, { interactive = false } = {}) {
             if (!ev?.gcalEventId) return { ok: false, skipped: true };
-            const token = await getSilentToken();
+            const token = await getSilentToken(interactive);
             if (!token) return { ok: false, skipped: true };
             const calId = encodeURIComponent(ev.gcalCalendarId || 'primary');
             const evId = encodeURIComponent(ev.gcalEventId);
             const times = toGCalTimes(ev);
+            const extendedProperties = gcalExtendedProps(ev);
             const resp = await fetch(`${API_BASE}/calendars/${calId}/events/${evId}`, {
                 method: 'PATCH',
                 headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -412,14 +440,15 @@ document.addEventListener('DOMContentLoaded', function () {
                     description: ev.description || '',
                     location: ev.location || '',
                     ...times,
+                    ...(extendedProperties ? { extendedProperties } : {}),
                 }),
             });
             if (!resp.ok) throw new Error(`Google Calendar update ${resp.status}`);
             return { ok: true };
         },
-        async deleteEvent(ev) {
+        async deleteEvent(ev, { interactive = false } = {}) {
             if (!ev?.gcalEventId) return { ok: false, skipped: true };
-            const token = await getSilentToken();
+            const token = await getSilentToken(interactive);
             if (!token) return { ok: false, skipped: true };
             const calId = encodeURIComponent(ev.gcalCalendarId || 'primary');
             const evId = encodeURIComponent(ev.gcalEventId);
@@ -431,6 +460,103 @@ document.addEventListener('DOMContentLoaded', function () {
                 throw new Error(`Google Calendar delete ${resp.status}`);
             }
             return { ok: true };
+        },
+        async syncRoutineEvents(routine, { days = 7, fromDate, interactive = false } = {}) {
+            const planner = window.RoutineEvents;
+            if (!planner?.planRoutineMaterialization || !routine?.id) return null;
+            let existingEvents = [];
+            let deletedIds = [];
+            try { existingEvents = JSON.parse(localStorage.getItem('adhd-calendar-events') || '[]') || []; } catch { existingEvents = []; }
+            try { deletedIds = JSON.parse(localStorage.getItem('adhd-deleted-tasks') || '[]') || []; } catch { deletedIds = []; }
+
+            const plan = planner.planRoutineMaterialization(routine, { fromDate, days, existingEvents, deletedIds });
+            const cal = window.CalendarTool;
+
+            const applyFallback = (fn) => {
+                if (cal) return false;
+                fn();
+                return true;
+            };
+
+            plan.toCreate.forEach(ev => {
+                if (cal?.addEvent) cal.addEvent(ev);
+                else applyFallback(() => {
+                    existingEvents = [...existingEvents.filter(x => x.id !== ev.id), ev];
+                    localStorage.setItem('adhd-calendar-events', JSON.stringify(existingEvents));
+                });
+            });
+            plan.toUpdate.forEach(({ next }) => {
+                if (cal?.updateEvent) cal.updateEvent(next.id, { ...next, localOverride: false });
+                else applyFallback(() => {
+                    existingEvents = existingEvents.map(x => (x.id === next.id ? next : x));
+                    localStorage.setItem('adhd-calendar-events', JSON.stringify(existingEvents));
+                });
+            });
+            plan.toDelete.forEach(ev => {
+                if (cal?.deleteEvent) cal.deleteEvent(ev.id, { tombstone: false });
+                else applyFallback(() => {
+                    existingEvents = existingEvents.filter(x => x.id !== ev.id);
+                    localStorage.setItem('adhd-calendar-events', JSON.stringify(existingEvents));
+                });
+            });
+
+            if (plan.toCreate.length || plan.toUpdate.length || plan.toDelete.length) {
+                window.EventBus?.dispatchEvent(new Event('dataChanged'));
+                window.dispatchEvent(new Event('scheduleNeedsRefresh'));
+            }
+
+            let syncedToGoogle = 0;
+            const canPush = (interactive || (this.isConnected() && this.hasActiveSession())) && Boolean(window.GoogleAuth);
+            if (canPush) {
+                for (const ev of plan.toCreate) {
+                    try {
+                        const res = await this.createEvent(ev, { interactive });
+                        if (res?.ok && res.gcalEventId) {
+                            syncedToGoogle += 1;
+                            if (cal?.updateEvent) {
+                                cal.updateEvent(ev.id, { gcalEventId: res.gcalEventId, gcalCalendarId: res.gcalCalendarId, uid: res.uid, localOverride: false });
+                            }
+                        }
+                    } catch (err) {
+                        console.warn('Routine step GCal create skipped:', err.message);
+                    }
+                }
+                for (const { next } of plan.toUpdate) {
+                    try {
+                        if (next.gcalEventId) {
+                            await this.updateEvent(next, { interactive });
+                            syncedToGoogle += 1;
+                        } else {
+                            const res = await this.createEvent(next, { interactive });
+                            if (res?.ok && res.gcalEventId) {
+                                syncedToGoogle += 1;
+                                if (cal?.updateEvent) {
+                                    cal.updateEvent(next.id, { gcalEventId: res.gcalEventId, gcalCalendarId: res.gcalCalendarId, uid: res.uid, localOverride: false });
+                                }
+                            }
+                        }
+                    } catch (err) {
+                        console.warn('Routine step GCal update skipped:', err.message);
+                    }
+                }
+                for (const ev of plan.toDelete) {
+                    if (!ev.gcalEventId) continue;
+                    try {
+                        await this.deleteEvent(ev, { interactive });
+                        syncedToGoogle += 1;
+                    } catch (err) {
+                        console.warn('Routine step GCal delete skipped:', err.message);
+                    }
+                }
+            }
+
+            return {
+                created: plan.toCreate.length,
+                updated: plan.toUpdate.length,
+                deleted: plan.toDelete.length,
+                skippedOverrides: plan.skippedOverrides.length,
+                syncedToGoogle,
+            };
         },
     };
 });

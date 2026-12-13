@@ -103,6 +103,7 @@ export const globals = {
   TaskStore: 'tool:list_tasks',
   TaskModel: 'tool:add_task',
   UnifiedScheduler: 'tool:get_schedule',
+  RoutineEvents: 'tool:fill_routine_calendar',
   AttentionService: 'no: browser and native attention UI bridge',
   NowState: 'tool:get_overview',
   UrgencyHelpers: 'no: internal urgency bookkeeping',

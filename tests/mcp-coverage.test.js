@@ -40,7 +40,7 @@ function sameKeys(actual, listed, what) {
 
 // One realistic input per op; a new op needs one here (and so a decision on its fields).
 const parent = { hash: 'p1', id: 'p1', name: 'Big', durationMinutes: 120, importance: 5, urgency: 5, deadline: '2099-01-01', user: 'main' };
-const sampleRoutine = { id: 'r1', name: 'Morning', startTime: '07:00', weekDays: [1, 2, 3, 4, 5], tasks: [{ id: 'st1', name: 'Shower', duration: 15 }], showTasksInDayView: true };
+const sampleRoutine = { id: 'r1', name: 'Morning', startTime: '07:00', weekDays: [0, 1, 2, 3, 4, 5, 6], tasks: [{ id: 'st1', name: 'Shower', duration: 15 }], showTasksInDayView: true };
 const sampleEvent = { id: 'e1', uid: 'e1', title: 'Dentist', start: '2099-01-02T10:00', end: '2099-01-02T11:00', isFixed: true, isCalendarEvent: true, isActionable: false };
 const SAMPLES = {
   add_task: { name: 'A', minutes: 15, importance: 5, urgency: 5, deadline: '2099-01-01', start: '2099-01-01T10:00', isEvent: false, recurrence: 'none', notes: 'n', location: 'l' },
@@ -49,9 +49,10 @@ const SAMPLES = {
   complete_task: { id: 'p1' },
   delete_task: { id: 'p1' },
   break_down_task: { id: 'p1', steps: [{ name: 'a', minutes: 15 }, { name: 'b', minutes: 15 }] },
-  add_routine: { name: 'Evening', start: '21:00', weekDays: [0, 1, 2, 3, 4, 5, 6], steps: [{ name: 'Read', minutes: 20 }] },
-  update_routine: { id: 'r1', start: '06:30', steps: [{ name: 'Shower', minutes: 15 }, { name: 'Med', minutes: 10 }] },
+  add_routine: { name: 'Evening', start: '21:00', weekDays: [0, 1, 2, 3, 4, 5, 6], steps: [{ name: 'Read', minutes: 20, location: 'Sofa', notes: 'Fiction' }], syncToCalendar: false },
+  update_routine: { id: 'r1', start: '06:30', steps: [{ name: 'Shower', minutes: 15 }, { name: 'Med', minutes: 10 }], syncToCalendar: true },
   delete_routine: { id: 'r1' },
+  fill_routine_calendar: { id: 'r1', fromDate: '2099-01-01', days: 3 },
   add_event: { name: 'Call', start: '2099-01-03T14:00', minutes: 30, location: 'Phone', notes: 'n' },
   update_event: { id: 'e1', start: '2099-01-03T15:00', minutes: 45 },
   delete_event: { id: 'e1' },
@@ -75,6 +76,7 @@ describe('MCP coverage (mcp/coverage.js)', () => {
       tasks: [parent],
       routines: [sampleRoutine],
       events: [sampleEvent],
+      tombstones: [],
       audit: [{ id: 'op-prior', tool: 'add_task', targetId: 'p1', ok: true }],
       onConflict: 'refuse',
       findConflicts: () => [],

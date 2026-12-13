@@ -89,7 +89,7 @@ describe('MCP server (stdio, local folder)', () => {
     const names = result.tools.map(t => t.name);
     for (const name of ['get_overview', 'list_tasks', 'get_schedule', 'find_free_slots', 'list_routines', 'list_events',
       'add_task', 'update_task', 'schedule_task', 'complete_task', 'delete_task', 'break_down_task',
-      'add_routine', 'update_routine', 'delete_routine', 'add_event', 'update_event', 'delete_event', 'undo_change']) {
+      'add_routine', 'update_routine', 'delete_routine', 'fill_routine_calendar', 'add_event', 'update_event', 'delete_event', 'undo_change']) {
       assert.ok(names.includes(name), name);
     }
     result.tools.forEach(t => {
@@ -229,6 +229,20 @@ describe('MCP server (stdio, local folder)', () => {
       assert.ok(prompts.result.prompts.some(p => p.name === 'morning_briefing'));
       const gotPrompt = await s2.request('prompts/get', { name: 'adjust_routine', arguments: { goal: '30 min earlier' } });
       assert.match(gotPrompt.result.messages[0].content.text, /list_routines/);
+
+      // 3b. Fill routine into calendar events and adapt one single day's step without altering other days.
+      const filled = await s2.call('fill_routine_calendar', { id: 'r1', fromDate: DAY, days: 2 });
+      assert.equal(filled.isError, false, filled.text);
+      assert.equal(filled.data.created, 4);
+      const rEvents = (await s2.call('list_events', { from: DAY, to: TOMORROW })).data.events.filter(e => e.routineId === 'r1');
+      assert.equal(rEvents.length, 4);
+      const day1Shower = rEvents.find(e => e.routineDate === DAY && e.name === 'Shower');
+      const day2Shower = rEvents.find(e => e.routineDate === TOMORROW && e.name === 'Shower');
+      const adapted = await s2.call('update_event', { id: day1Shower.id, start: `${DAY}T08:00`, minutes: 25 });
+      assert.equal(adapted.isError, false, adapted.text);
+      const rEventsAfter = (await s2.call('list_events', { from: DAY, to: TOMORROW })).data.events.filter(e => e.routineId === 'r1');
+      assert.equal(rEventsAfter.find(e => e.id === day1Shower.id).start, `${DAY}T08:00`);
+      assert.equal(rEventsAfter.find(e => e.id === day2Shower.id).start, `${TOMORROW}T07:00`);
     } finally {
       s2.stop();
       rmSync(dir2, { recursive: true, force: true });
@@ -492,7 +506,7 @@ describe('npm run mcp:check', () => {
       writeFileSync(config, JSON.stringify({ mcpServers: { 'adhd-tools': { command: process.execPath, args: [SERVER], env: { ADHD_MCP_DATA_DIR: home } } } }));
       const good = await run(env);
       assert.equal(good.code, 0, good.out);
-      assert.match(good.out, /can start the server: 19 tools/);
+      assert.match(good.out, /can start the server: 20 tools/);
 
       writeFileSync(config, JSON.stringify({ mcpServers: { 'adhd-tools': { command: '/nowhere/bin/node', args: [SERVER] } } }));
       const broken = await run({ ...env, ADHD_MCP_DATA_DIR: '', ADHD_MCP_CREDENTIALS: join(home, 'none.json') });

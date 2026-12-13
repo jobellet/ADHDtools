@@ -1203,6 +1203,10 @@
                         <input type="checkbox" id="routine-edit-modal-show-tasks" checked>
                         <label for="routine-edit-modal-show-tasks" data-i18n="routine.showTasksInDayView">Show steps in day view on selected days</label>
                     </div>
+                    <div class="setting-group checkbox-group">
+                        <input type="checkbox" id="routine-edit-modal-sync-calendar">
+                        <label for="routine-edit-modal-sync-calendar" data-i18n="routine.syncToCalendar">Pre-fill calendar events (next 7 days)</label>
+                    </div>
                     <div class="setting-group">
                         <label data-i18n="routine-tasks-label">Tasks</label>
                         <p class="routine-reorder-hint" data-i18n="routine.reorderHint">Tap a step to change its duration. Drag ⋮⋮ or use the arrows to change the order.</p>
@@ -1213,6 +1217,7 @@
                     </div>
                 </div>
                 <div class="routine-editor-tools">
+                    <button type="button" id="routine-fill-calendar-btn" class="btn btn-outline btn-sm"><i class="fas fa-calendar-plus"></i> <span data-i18n="routine.fillCalendarBtn">Fill calendar</span></button>
                     <button type="button" id="setting-export-routine-btn" class="btn btn-outline btn-sm" title="Export steps to CSV"><i class="fas fa-file-export"></i> Export CSV</button>
                     <button type="button" id="setting-import-routine-btn" class="btn btn-outline btn-sm" title="Import steps from CSV"><i class="fas fa-file-import"></i> Import CSV</button>
                     <input type="file" id="setting-import-routine-file" accept=".csv" hidden>

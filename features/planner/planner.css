@@ -390,6 +390,11 @@
     justify-content: flex-start;
 }
 
+.event.calendar-event.routine-step-event {
+    background: linear-gradient(135deg, #ffe0b2 0%, var(--kind-routine, #e67e22) 100%);
+    border-left: 3px solid #bf360c;
+}
+
 .plan-side {
     position: sticky;
     top: 72px;

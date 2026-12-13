@@ -1,6 +1,7 @@
 import TaskStore from './task-store.js';
 import { computeUrgencyFromDeadline, isPassiveOrAllDay } from './task-model.js';
 import UrgencyHelpers from './urgency-helpers.js';
+import { hasMaterializedRoutineForDate } from './routine-events.js';
 
 const DEFAULT_CONFIG = {
   dayStart: '07:00',
@@ -113,9 +114,12 @@ function taskMatchesDate(task, dateStr) {
 export function getRoutineBlocks(dateStr, config = {}, { includeDone = false } = {}) {
   const cfg = { ...DEFAULT_CONFIG, ...config };
   const weekday = dateFromString(dateStr).getDay();
+  const calendarEvents = Array.isArray(cfg.calendarEvents) ? cfg.calendarEvents : readJSON('adhd-calendar-events', []);
+  const deleted = readJSON('adhd-deleted-tasks', []);
   return loadRoutines(cfg)
     .filter(r => Array.isArray(r.weekDays) && r.weekDays.map(Number).includes(weekday))
     .filter(r => includeDone || !routineDoneOn(r.id, dateStr, cfg))
+    .filter(r => cfg.includeCalendarInSchedule === false || !hasMaterializedRoutineForDate(r.id, dateStr, calendarEvents, deleted))
     .map(routine => {
       const startMinutes = parseTimeToMinutes(routine.startTime, null);
       const duration = routineBookedMinutes(routine, cfg.routineBufferPercent);
@@ -153,7 +157,7 @@ function loadCalendarBlocks(todayStr, config) {
       // "Not a task" events keep their calendar entry but free their time:
       // tasks can run during them and Now shows the task, not the event.
       .filter(ev => ev && ev.start && ev.start.startsWith(todayStr) && !ev.notATask)
-      .filter(ev => ![ev.id, ev.uid, ev.calendarUid, ev.calendarInstanceId, ev.calendarInstanceId ? `cal:${ev.calendarInstanceId}` : null, ev.calendarUid ? `cal:${ev.calendarUid}` : null, ev.uid ? `cal:${ev.uid}` : null, ev.id ? `cal:${ev.id}` : null].some(id => id && deleted.has(id)))
+      .filter(ev => ![ev.id, ev.uid, ev.calendarUid, ev.calendarInstanceId, ev.gcalEventId, ev.calendarInstanceId ? `cal:${ev.calendarInstanceId}` : null, ev.calendarUid ? `cal:${ev.calendarUid}` : null, ev.uid ? `cal:${ev.uid}` : null, ev.id ? `cal:${ev.id}` : null, ev.gcalEventId ? `cal:${ev.gcalEventId}` : null, (ev.routineId && ev.routineStepId && ev.routineDate) ? `rstep:${ev.routineId}:${ev.routineStepId}:${ev.routineDate}` : null].some(id => id && deleted.has(id)))
       .map(ev => {
         const startMinutes = deriveStartMinutes({ startTime: ev.start.slice(11, 16) });
         const endMinutes = ev.end ? deriveStartMinutes({ startTime: ev.end.slice(11, 16) }) : null;
@@ -172,6 +176,7 @@ function loadCalendarBlocks(todayStr, config) {
             startTime: ev.start?.slice(11, 16) || null,
             durationMinutes: duration,
             deadline: ev.end || null,
+            ...(ev.routineId ? { routineId: ev.routineId, routineStepId: ev.routineStepId, routineDate: ev.routineDate } : {}),
           },
           startMinutes: startMinutes ?? 0,
           endMinutes: (startMinutes ?? 0) + duration,

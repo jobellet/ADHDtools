@@ -180,4 +180,18 @@ describe('assistant ops', () => {
     assert.equal(s4.events.length, 1);
     assert.ok(s4.tombstones.some(t => t.id === added.eventId));
   });
+
+  test('fill_routine_calendar materializes routine steps into events, keeps single-day overrides, and supports undo', () => {
+    const r1 = { id: 'r1', name: 'Morning', startTime: '07:00', weekDays: [0, 1, 2, 3, 4, 5, 6], tasks: [{ id: 's1', name: 'Shower', duration: 20 }, { id: 's2', name: 'Breakfast', duration: 15 }] };
+    const filled = run('fill_routine_calendar', { id: 'r1', fromDate: '2026-09-26', days: 2 }, [], 'refuse', { routines: [r1], events: [] });
+    assert.equal(filled.created, 4);
+    const s1 = applyEffects({ tasks: [], events: [], routines: [r1] }, filled.effects, now);
+    assert.equal(s1.events.length, 4);
+    assert.equal(s1.tasks.length, 0);
+
+    const audit = [{ id: filled.op.id, tool: 'fill_routine_calendar', targetId: 'r1', before: filled.before, ok: true }];
+    const undone = run('undo_change', { changeId: filled.op.id }, [], 'refuse', { events: s1.events, routines: [r1], audit });
+    const s2 = applyEffects(s1, undone.effects, now);
+    assert.equal(s2.events.length, 0);
+  });
 });

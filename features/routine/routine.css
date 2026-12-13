@@ -241,6 +241,16 @@
 
 .routine-task-item.open .routine-step-details {
     display: flex;
+    flex-wrap: wrap;
+}
+
+.routine-step-details input.task-location,
+.routine-step-details input.task-notes {
+    flex: 1 1 120px;
+    min-width: 110px;
+    min-height: 36px;
+    padding: 0.25rem 0.5rem;
+    font-size: 0.85rem;
 }
 
 .task-duration-label {

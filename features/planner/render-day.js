@@ -161,6 +161,8 @@ export function renderDayPlanner({ currentDate, dateDisplay, timeBlocksContainer
             flexible: 'event flexible-event',
             fixed: 'event fixed-event',
         }[item.kind];
+        const isRoutineStep = item.kind === 'calendar' && (item.calendarEvent?.source === 'routine-event' || Boolean(item.calendarEvent?.routineId));
+        if (isRoutineStep) el.classList.add('routine-step-event');
         el.style.top = at(item.start);
         el.style.height = span(item.end - item.start);
         el.style.left = `calc(${(100 / item.cols) * item.col}% + 2px)`;
@@ -172,7 +174,7 @@ export function renderDayPlanner({ currentDate, dateDisplay, timeBlocksContainer
 
         const title = document.createElement('span');
         title.className = 'event-title';
-        title.textContent = item.kind === 'routine' ? `↻ ${item.title}` : item.title;
+        title.textContent = (item.kind === 'routine' || isRoutineStep) ? `↻ ${item.title}` : item.title;
         const time = document.createElement('span');
         time.className = 'event-time';
         time.textContent = `${clockLabel(item.start)} – ${clockLabel(item.end)}`;

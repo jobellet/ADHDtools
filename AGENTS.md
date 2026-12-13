@@ -107,6 +107,7 @@ arrive after a classic script: listen to `schedulerReady`.
 | `TaskStore` | `core/task-store.js` | Tasks: get/add/update/`markComplete`/`deleteTasks`/`undeleteTasks`/`getOverdueTasks` |
 | `TaskModel` | `core/task-model.js` | `createTask`, `updateTask`, scoring helpers |
 | `UnifiedScheduler` | `core/scheduler.js` | `getTodaySchedule`, `getCurrentTask`, `findConflicts`, `findNextFreeSlot`, routine helpers |
+| `RoutineEvents` | `core/routine-events.js` | Convert routine steps into individual day calendar events (`buildRoutineDayEvents`, `planRoutineMaterialization`) |
 | `NowState` | `core/now-state.js` | `getState()`, `computeNowState()`, `defaultToolFor()` |
 | `UrgencyHelpers` | `core/urgency-helpers.js` | Urgency smoothing, skip ledger |
 | `DurationLearning` | `core/duration-learning.js` | Learned task durations |
