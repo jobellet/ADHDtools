@@ -51,6 +51,7 @@ Ist 17:00 schon belegt (zum Beispiel durch deine Abendroutine), rutscht die Aufg
 *   **Routinen:** Schritte mit Zeit, einer nach dem anderen. Jede Routine reserviert ihre Zeit (Schritte + Puffer); überlappende Routinen lassen sich nicht speichern.
 *   **Schnell erfassen (Neu):** eine Aufgabe in normalen Worten tippen oder sprechen. Funktioniert offline; besser mit [KI](docs/ai-providers.md), wenn eingerichtet.
 *   **Gemeinsamer Planer:** ein Plan für Aufgaben, Routinen und Kalendertermine, sortiert nach Wichtigkeit × Dringlichkeit, ohne Doppelbuchung.
+*   **Alarme, die du steuerst:** für jede Aufgabe, jeden Termin, jede Routine: Minuten vorher, am Anfang, am Ende oder nie, mit Ruhezeit in der Nacht. Dein KI-Assistent kann sie auch einstellen.
 
 **Weitere Werkzeuge**
 
@@ -62,7 +63,7 @@ Ist 17:00 schon belegt (zum Beispiel durch deine Abendroutine), rutscht die Aufg
 
 **Passt sich deiner Einrichtung an**
 
-Die App zeigt nur die Optionen, die du nutzt. Zum Beispiel wird der `.ics`-Import ausgeblendet, sobald Google Kalender verbunden ist, und KI-Knöpfe sind ohne KI-Anbieter ausgeblendet. *Einstellungen → General → Alle Optionen zeigen* zeigt wieder alles.
+Die App zeigt nur die Optionen, die du nutzt. Zum Beispiel wird der `.ics`-Import ausgeblendet, sobald Google Kalender verbunden ist, und KI-Knöpfe sind ohne KI-Anbieter ausgeblendet. *Einstellungen → Weitere Einstellungen → Anzeige und Routinen → Alle Optionen zeigen* zeigt wieder alles.
 
 ## 🖥️ Desktop-App (optional)
 

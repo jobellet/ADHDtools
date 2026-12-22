@@ -57,6 +57,10 @@
     }
   }
 
+  function canNotify() {
+    return isNative() || (typeof Notification !== 'undefined' && Notification.permission === 'granted');
+  }
+
   function bringToFront() {
     if (isNative()) {
       invokeNative('native_bring_to_front', {});
@@ -210,14 +214,15 @@
 
     const t = (k, vars) => (window.I18n?.t ? window.I18n.t(k, vars) : k);
     const isStart = actionType === 'start';
+    const isBefore = actionType === 'before'; // "get ready": only a message to acknowledge
     const modalTitle = title || t(isStart ? 'now.alarm.startTitle' : 'now.alarm.title');
     const taskTitle = (task?.name || task?.text || body || '').replace(/\[(FIX|FLEX)\]\s*/gi, '').trim();
     const message = taskTitle
-      ? t(isStart ? 'now.alarm.startMessage' : 'now.alarm.finished', { name: taskTitle })
+      ? (isBefore ? body : t(isStart ? 'now.alarm.startMessage' : 'now.alarm.finished', { name: taskTitle }))
       : (body || '');
 
     const primaryIcon = isStart ? 'fa-play' : 'fa-check';
-    const primaryLabel = isStart ? t('now.alarm.startBtn') : t('now.alarm.done');
+    const primaryLabel = isBefore ? t('now.alarm.ok') : (isStart ? t('now.alarm.startBtn') : t('now.alarm.done'));
 
     const overlay = document.createElement('div');
     overlay.id = 'alarm-overlay';
@@ -250,8 +255,11 @@
     overlay.querySelector('.alarm-snooze-label').textContent = t('now.alarm.snooze');
     overlay.querySelector('.alarm-stop-label').textContent = t('now.alarm.stop');
 
+    if (isBefore) overlay.querySelector('#alarm-snooze-btn').parentElement.remove();
+
     const handlePrimary = () => {
       stopAlarm();
+      if (isBefore) return;
       if (isStart) {
         if (typeof onStart === 'function') onStart();
         else if (typeof onDone === 'function') onDone();
@@ -306,9 +314,13 @@
     document.body.appendChild(overlay);
   }
 
-  function triggerTaskAlarm({ task, title, body, actionType = 'finish', onDone, onStart, onSnooze, onDismiss } = {}) {
+  // `style` is the item's own choice (core/alarms.js); without it the style from Settings applies.
+  function triggerTaskAlarm({ task, title, body, style: ownStyle, actionType = 'finish', onDone, onStart, onSnooze, onDismiss } = {}) {
     const config = window.ConfigManager?.getConfig?.() || {};
-    const style = config.notificationStyle || 'intrusive';
+    if (config.desktopNotifications === false) return;
+    const style = ownStyle || config.notificationStyle || 'intrusive';
+    // Gentle styles are only a system notification: when the browser may not show one, say it in the page.
+    if (style !== 'intrusive' && !canNotify()) window.DataManager?.showNotification?.([title, body].filter(Boolean).join(' '));
 
     if (style === 'subtle') {
       notify(title || 'Time’s up', body || '', { sound: 'none' });
@@ -324,7 +336,7 @@
   }
 
   // Native apps ring these themselves, even while the page sleeps (Android with the screen off).
-  // alarms: [{ id, at: ms, title, body }]; sent again only when something changed.
+  // alarms: [{ id, at: ms, title, body, style? }]; `style` overrides the common one. Sent again only when something changed.
   let lastAlarmsKey = '';
   function scheduleAlarms(alarms = []) {
     if (!isNative()) return;

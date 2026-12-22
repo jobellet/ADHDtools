@@ -25,6 +25,7 @@ reaching into another feature's DOM.
 | [habits](habits/AGENTS.md) | `habits` | `habit-tracker.js` | legacy UI |
 | [rewards](rewards/AGENTS.md) | `rewards` | `reward-system.js` | legacy UI |
 | [thoughts](thoughts/AGENTS.md) | `thoughts` | `thoughts.js`, `thoughts.css`, `strings.js` | core flow |
+| [alarms](alarms/AGENTS.md) | — (control in the event form, routine editor and Settings) | `alarm-picker.js`, `alarm-settings.js` | core |
 | [assistant](assistant/AGENTS.md) | — (no screen: applies AI assistant changes, see `mcp/`) | `assistant-inbox.js` | core |
 
 "Legacy UI" = works, still partly English, styled by `styles/base.css`. When you touch one, move its

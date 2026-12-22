@@ -170,8 +170,17 @@
       dependency: null,
       location: null,
       travelMode: null,
+      alarm: null, // core/alarms.js; null = the user's default
       source: 'heuristic',
     };
+
+    // "remind me 10 min before", "sans alarme"… (first: its minutes are not the task's length)
+    const spoken = (typeof window !== 'undefined' ? window.TaskAlarms : null)?.extractAlarmPhrase?.(working);
+    if (spoken?.alarm) {
+      result.alarm = spoken.alarm;
+      working = spoken.rest;
+      matched.push('alarm');
+    }
 
     // Strip conversational prefixes in FR/EN/DE/ES ("ajoute une tâche", "je dois", "il faut", "add a task to", etc.)
     working = working.replace(/^(?:(?:ajoute(?:r)?|crée(?:r)?|planifie(?:r)?|mets?|mettre\s+une\s+tâche|add|create|schedule|plan)\s+(?:une?\s+|la\s+|le\s+|a\s+|an\s+)?(?:tâche|tache|événement|evenement|event|task|rendez-vous|rdv)\s*(?:pour|de|d'|que|qu'|to|for|:)?\s*|(?:je\s+dois|il\s+faut(?:\s+que\s+je)?|j['’]ai\s+besoin\s+de|i\s+(?:need|have)\s+to|i\s+must|ich\s+muss|tengo\s+que)\s+)/i, () => {
@@ -577,6 +586,7 @@
         'dependency (string task id from Existing tasks/events if the user says "after X" / "après X", else null),',
         'location (string place/address if mentioned, else null),',
         'travelMode ("walk" | "bike" | "car" | null; if mentioned),',
+        'alarm (null unless the user talks about an alarm/reminder; then {"beforeMinutes": [minutes before the start], "atStart": boolean, "atEnd": boolean, "sound": "alarm" | "notification" | "silent" | null, "evenInQuietHours": boolean}; "no alarm" / "sans alarme" = {"beforeMinutes": [], "atStart": false, "atEnd": false}. Reminder minutes are NOT the duration),',
         'needsBreakdown (boolean; true if the task is complex enough that breaking it down into smaller steps would help someone with ADHD).',
       ].filter(Boolean).join('\n');
 
@@ -617,6 +627,7 @@
         dependency: (typeof parsed.dependency === 'string' && parsed.dependency) ? parsed.dependency : heuristic.dependency,
         location: (typeof parsed.location === 'string' && parsed.location.trim()) ? parsed.location.trim() : heuristic.location,
         travelMode: validTravel,
+        alarm: (typeof window !== 'undefined' ? window.TaskAlarms : null)?.normalizeAlarm?.(parsed.alarm) || heuristic.alarm || null,
         needsBreakdown: typeof parsed.needsBreakdown === 'boolean' ? parsed.needsBreakdown : false,
         source: 'ai',
         matched: heuristic.matched,

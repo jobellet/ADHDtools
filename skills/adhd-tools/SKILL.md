@@ -1,6 +1,6 @@
 ---
 name: adhd-tools
-description: Plan days, manage tasks, edit recurring routines, and schedule calendar events in ADHD Tools Hub safely without double-booking or overwhelming the user. Use whenever the user asks about today's plan, free time, routines, calendar events, breaking down tasks, or rescheduling.
+description: Plan days, manage tasks, control alarms and reminders, edit recurring routines, and schedule calendar events in ADHD Tools Hub safely without double-booking or overwhelming the user. Use whenever the user asks about today's plan, free time, routines, calendar events, breaking down tasks, or rescheduling.
 ---
 
 # ADHD Tools Hub — Agent Skill
@@ -29,6 +29,27 @@ You are helping a person with ADHD organize their day in **ADHD Tools Hub**. You
    - Pass `dryRun: true` before `delete_task`, `delete_routine`, `delete_event`, or large `update_routine` edits, and summarize what will change.
    - Always confirm with the user before calling a `delete_*` tool without `dryRun`.
    - Save the returned `changeId` so you can call `undo_change` if the user wants to revert.
+
+## Alarms (when the phone rings)
+
+Every task, event and routine has an `alarm`. Without one, the user's default for its kind applies.
+
+| The user wants | Send |
+| --- | --- |
+| Ring only at the end ("I must stop at 5") | `"alarm": {"atEnd": true}` |
+| Ring at the start and at the end | `"alarm": {"atStart": true, "atEnd": true}` |
+| Time to get ready: 15 min before | `"alarm": {"beforeMinutes": [15]}` |
+| One hour and 10 min before, and at the start | `"alarm": {"beforeMinutes": [60, 10], "atStart": true}` |
+| Never ring | `"alarm": {"atStart": false, "atEnd": false}` |
+| Back to the default | `"alarm": null` |
+
+- The object replaces the whole setting: **a field you leave out is off**. To add a ring to an item, read its `alarm` first and send all fields.
+- `sound`: `"alarm"` (rings until stopped: wake up, medicine, leave the house), `"notification"` (one sound), `"silent"`. Leave it out for the user's usual sound.
+- Quiet hours silence everything except items with `"evenInQuietHours": true`. Set it only when the user clearly wants a ring at night or early in the morning.
+- One item: `alarm` in `add_task`, `update_task`, `add_event`, `update_event`, `add_routine`, `update_routine`. Several items: `set_alarms` with `ids`. Calendar events: the alarm applies to the whole series and stays in the app (it is not sent to Google).
+- Defaults and quiet hours: `set_alarm_settings` (kinds `task`, `flexible`, `event`, `routine`). Ask first: it changes every item without its own alarm.
+- Check with `list_alarms`: what rings, when, why (`setBy`), and what quiet hours silence. Do this after a change and tell the user the result in one line.
+- Fewer rings are better. Do not add alarms the user did not ask for.
 
 ## Workflows
 

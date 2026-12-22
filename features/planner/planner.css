@@ -1237,3 +1237,8 @@ body:not(.cap-gcal) .export-to-calendar-btn {
 .planner-context-item.is-danger:hover {
     background: #fdecea;
 }
+
+/* .btn sets display, which would show buttons that are switched off. */
+.event-actions [hidden] {
+    display: none;
+}

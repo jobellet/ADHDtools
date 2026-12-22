@@ -58,6 +58,9 @@ let dateDisplay,
 let selectedLocationCoords = null;
 let locationDebounce = null;
 
+let alarmPicker = null;
+let eventFormStart = ''; // the calendar event as the form showed it, to see what changed
+
 const tr = (key, vars) => (window.I18n ? window.I18n.t(key, vars) : key);
 
 function setDuration(minutes) {
@@ -133,6 +136,15 @@ function openModal(task, presetTime, externalTask, calendarEvent) {
         eventTitleInput.disabled = false;
         eventTaskSelect.value = '';
         eventTaskSelect.disabled = true;
+        const dateStr = localDateString(currentDate);
+        eventFormStart = JSON.stringify({
+            title: eventTitleInput.value,
+            rawTitle: eventTitleInput.value,
+            start: `${dateStr}T${eventTimeSelect.value}`,
+            end: `${dateStr}T${minutesToTime(Math.min(1439, (parseTimeToMinutes(eventTimeSelect.value) ?? 540) + dur))}`,
+            location: eventLocationInput.value.trim(),
+            isFixed: Boolean(eventTimeSelect.value),
+        });
     } else if (task) {
         editingTaskId = task.hash || task.id;
         eventModalTitle.textContent = presetTime ? tr('event.titleSchedule') : tr('event.titleEdit');
@@ -201,12 +213,20 @@ function openModal(task, presetTime, externalTask, calendarEvent) {
         eventTaskSelect.value = '';
         eventTaskSelect.disabled = false;
     }
+    alarmPicker?.refresh();
+    alarmPicker?.set((calendarEvent && !task ? calendarEvent : (task || externalTask))?.alarm);
     // Hide "pick a task" when there is nothing to pick.
     eventTaskSelect.closest('.event-more').querySelector('[for="event-task"]').hidden = eventTaskSelect.options.length <= 1;
     eventTaskSelect.hidden = eventTaskSelect.options.length <= 1;
     if (!eventTitleInput.disabled && !eventTitleInput.value) {
         setTimeout(() => eventTitleInput.focus(), 50);
     }
+}
+
+// What kind of item the form describes now: decides which default alarm "Usual" means.
+function formAlarmKind() {
+    if (editingCalendarEvent || eventTypeSelect?.value === 'event') return 'event';
+    return eventTimeSelect?.value ? 'task' : 'flexible';
 }
 
 function closeModal() {
@@ -375,6 +395,7 @@ async function handleVoiceCommand(text) {
             dependency: parsed?.dependency || null,
             location: parsed?.location || null,
             travelMode: parsed?.travelMode || null,
+            alarm: parsed?.alarm || null,
             importance: parsed?.importance || 5,
             urgency: parsed?.urgency || undefined,
             needsBreakdown: Boolean(parsed?.needsBreakdown),
@@ -406,6 +427,8 @@ async function handleVoiceCommand(text) {
     }
     setDuration(duration);
     if (eventTypeSelect) eventTypeSelect.value = parsed?.isEvent ? 'event' : 'task';
+    alarmPicker?.refresh();
+    if (parsed?.alarm) alarmPicker?.set(parsed.alarm);
     if (eventRecurrenceSelect) eventRecurrenceSelect.value = parsed?.recurrence || 'none';
     if (parsed?.importance && eventImportanceInput) eventImportanceInput.value = parsed.importance;
     if (parsed?.urgency && eventUrgencyInput) eventUrgencyInput.value = parsed.urgency;
@@ -1394,6 +1417,12 @@ function initDayPlanner() {
     });
     setupZoomGestures();
 
+    const alarmHost = eventModal.querySelector('#event-alarm');
+    if (alarmHost && window.AlarmPicker) {
+        alarmPicker = window.AlarmPicker.mount(alarmHost, { label: 'alarm.label', getKind: formAlarmKind });
+        [eventTypeSelect, eventTimeSelect].forEach(el => el?.addEventListener('change', () => alarmPicker.refresh()));
+    }
+
     eventTaskSelect.addEventListener('change', () => {
         const id = eventTaskSelect.value;
         if (id) {
@@ -1401,6 +1430,7 @@ function initDayPlanner() {
             eventTitleInput.value = task?.name || task?.text || '';
             eventTitleInput.disabled = true;
             setDuration(task?.durationMinutes || task?.duration || getDefaultDurationMinutes());
+            alarmPicker?.set(task?.alarm);
         } else {
             eventTitleInput.disabled = false;
             eventTitleInput.value = '';
@@ -1444,20 +1474,29 @@ function initDayPlanner() {
             return;
         }
 
+        const alarm = alarmPicker ? alarmPicker.get() : undefined;
         if (editingCalendarEvent) {
             const title = eventTitleInput.value.trim();
             const dateStr = localDateString(currentDate);
             const startTimeStr = hasTime ? time : (editingCalendarEvent.start?.slice(11, 16) || '09:00');
             const sMins = parseTimeToMinutes(startTimeStr) ?? 540;
             const endTimeStr = minutesToTime(Math.min(1439, sMins + duration));
-            moveOrUpdateCalendarEvent(editingCalendarEvent, {
+            const updates = {
                 title,
                 rawTitle: title,
                 start: `${dateStr}T${startTimeStr}`,
                 end: `${dateStr}T${endTimeStr}`,
                 location: locationStr,
                 isFixed: hasTime,
-            });
+            };
+            const was = editingCalendarEvent;
+            const onlyAlarm = eventFormStart === JSON.stringify(updates);
+            // Changing only the alarm is not an edit of the event: Google keeps control of it.
+            const res = onlyAlarm ? null : moveOrUpdateCalendarEvent(was, updates);
+            if (alarm !== undefined && JSON.stringify(alarm) !== JSON.stringify(was.alarm || null)) {
+                const target = res || was;
+                window.CalendarTool?.updateEvent?.(target.calendarInstanceId || target.id || target.uid, { alarm });
+            }
             closeModal();
             return;
         }
@@ -1465,7 +1504,7 @@ function initDayPlanner() {
         let savedTask = null;
         if (editingTaskId) {
             const title = eventTitleInput.value.trim();
-            savedTask = updateTaskInStore(editingTaskId, { name: title, text: title, plannerDate: plannerDateTime, deadline, durationMinutes: duration, duration, isFixed: hasTime, autoPinned: false, importance, urgency, dependency, isEvent, recurrence, location: locationStr, locationCoords: selectedLocationCoords });
+            savedTask = updateTaskInStore(editingTaskId, { name: title, text: title, plannerDate: plannerDateTime, deadline, durationMinutes: duration, duration, isFixed: hasTime, autoPinned: false, importance, urgency, dependency, isEvent, recurrence, location: locationStr, locationCoords: selectedLocationCoords, alarm });
         } else if (pendingExternalTask) {
             const title = eventTitleInput.value.trim() || pendingExternalTask.text;
             savedTask = addTaskToStore(createTask({
@@ -1485,12 +1524,13 @@ function initDayPlanner() {
                 recurrence,
                 location: locationStr,
                 locationCoords: selectedLocationCoords,
+                alarm,
                 isFixed: hasTime,
             }));
         } else {
             const selectedTaskId = eventTaskSelect.value;
             if (selectedTaskId) {
-                savedTask = updateTaskInStore(selectedTaskId, { plannerDate: plannerDateTime, deadline, durationMinutes: duration, duration, isFixed: hasTime, importance, urgency, dependency, isEvent, recurrence, location: locationStr, locationCoords: selectedLocationCoords });
+                savedTask = updateTaskInStore(selectedTaskId, { plannerDate: plannerDateTime, deadline, durationMinutes: duration, duration, isFixed: hasTime, importance, urgency, dependency, isEvent, recurrence, location: locationStr, locationCoords: selectedLocationCoords, alarm });
             } else {
                 const title = eventTitleInput.value.trim();
                 if (!title) return;
@@ -1510,6 +1550,7 @@ function initDayPlanner() {
                     urgency,
                     location: locationStr,
                     locationCoords: selectedLocationCoords,
+                    alarm,
                 }));
             }
         }

@@ -25,6 +25,7 @@
       if (parsed.durationMinutes) parts.push(t('unit.min', { n: parsed.durationMinutes }));
       if (parsed.importance) parts.push(t('capture.importance', { n: parsed.importance }));
       if (parsed.isFixed) parts.push(t('capture.fixed'));
+      if (parsed.alarm && window.AlarmPicker) parts.push(`⏰ ${window.AlarmPicker.describe(parsed.alarm)}`);
       const how = t(parsed.source === 'ai' ? 'capture.byAI' : 'capture.offline');
       return parts.length ? `${parts.join(' · ')} (${how})` : `(${how})`;
     }
@@ -59,6 +60,7 @@
         dependency: parsed.dependency || null,
         location: parsed.location || null,
         travelMode: parsed.travelMode || null,
+        alarm: parsed.alarm || null,
         source: 'quick-capture',
       };
       if (parsed.durationMinutes) raw.durationMinutes = parsed.durationMinutes;

@@ -1,3 +1,5 @@
+import { normalizeAlarm } from './alarms.js';
+
 export const DEFAULT_USER = 'main';
 
 function getConfig() {
@@ -97,6 +99,7 @@ export function createTask(raw = {}, overrides = {}) {
     locationCoords: raw.locationCoords || null,
     startLocationCoords: raw.startLocationCoords || null,
     travelMode: raw.travelMode || null,
+    alarm: normalizeAlarm(raw.alarm), // null = the user's default alarm (core/alarms.js)
   };
   const hash = raw.hash || raw.id || generateHash(base);
   const task = {

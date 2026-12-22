@@ -51,6 +51,7 @@ If 17:00 is already taken (for example by your evening routine), the task moves 
 *   **Routines:** timed steps played one at a time. Each routine books its time (steps + buffer); overlapping routines can't be saved.
 *   **Quick capture (Add):** type or speak a task in plain words. Works offline; better with [AI](docs/ai-providers.md) if you set it up.
 *   **Unified scheduler:** one plan across tasks, routines and calendar events, ordered by importance × urgency, with no double booking.
+*   **Alarms you control:** for each task, event or routine: minutes before, at the start, at the end, or never, with quiet hours at night. Your AI assistant can set them too.
 
 **More tools**
 
@@ -62,7 +63,7 @@ If 17:00 is already taken (for example by your evening routine), the task moves 
 
 **Adapts to your setup**
 
-The app only shows the options you use. For example, `.ics` import is hidden once Google Calendar is connected, and AI buttons are hidden without an AI provider. *Settings → General → Show all options* shows everything again.
+The app only shows the options you use. For example, `.ics` import is hidden once Google Calendar is connected, and AI buttons are hidden without an AI provider. *Settings → More settings → Display and routines → Show all options* shows everything again.
 
 ## 🖥️ Desktop app (optional)
 

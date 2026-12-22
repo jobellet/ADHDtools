@@ -6,6 +6,7 @@
 // Pure: no DOM, no storage. Time checks come in through `ctx` (UnifiedScheduler functions).
 import { createTask, updateTask, markTaskCompleted } from './task-model.js';
 import { normalizeRoutineStep, planRoutineMaterialization } from './routine-events.js';
+import { ALARM_KINDS, ALARM_SOUNDS, alarmSettings, normalizeAlarm } from './alarms.js';
 
 export const INBOX_FILENAME = 'adhd-tools-assistant-inbox.json';
 export const APPLIED_KEY = 'adhd-assistant-applied'; // ledger of applied op ids (app side)
@@ -25,6 +26,20 @@ const COMMON_WRITE = {
 };
 const EXPECTED_VERSION = { type: 'string', minLength: 1, maxLength: 64, description: 'Version from the last read; refuses if the item changed since.' };
 
+// When an item rings (core/alarms.js). The object replaces the whole alarm setting of the item.
+const ALARM_PROPS = {
+  beforeMinutes: { type: 'array', maxItems: 3, items: { type: 'integer', minimum: 1, maximum: 1440 }, description: 'Ring this many minutes before the start, to get ready. Up to 3 values, e.g. [10] or [60, 10]. [] = never before.' },
+  atStart: { type: 'boolean', description: 'Ring when it starts.' },
+  atEnd: { type: 'boolean', description: 'Ring when it should be finished.' },
+  sound: { type: ['string', 'null'], enum: [...ALARM_SOUNDS, null], description: '"alarm" rings until stopped, "notification" one sound, "silent" no sound. null = the user\'s usual sound.' },
+  evenInQuietHours: { type: 'boolean', description: 'true = ring during the quiet hours too. Default false.' },
+};
+const ALARM = {
+  type: ['object', 'null'],
+  properties: ALARM_PROPS,
+  description: 'When this item rings. Fields you leave out are off: {"atEnd": true} rings only at the end; {"beforeMinutes": [10]} only 10 min before; {"atStart": true, "atEnd": true} at both; {"atStart": false, "atEnd": false} never rings. null = back to the user\'s default for this kind of item (see list_alarms).',
+};
+
 // Task fields an op may write, shared by add_task and update_task.
 const TASK_INPUT = {
   name: { type: 'string', minLength: 1, maxLength: 200, description: 'What to do, short (e.g. "Call the dentist").' },
@@ -37,6 +52,7 @@ const TASK_INPUT = {
   recurrence: { type: ['string', 'null'], enum: ['none', 'daily', 'weekdays', 'weekly', null], description: 'Repeat pattern: "none", "daily", "weekdays", or "weekly".' },
   notes: { type: 'string', maxLength: 2000, description: 'Extra details.' },
   location: { type: 'string', maxLength: 200, description: 'Where it happens.' },
+  alarm: ALARM,
 };
 const ID = { type: 'string', minLength: 1, description: 'Item id (from list_tasks, list_events, list_routines, or get_schedule).' };
 
@@ -81,10 +97,10 @@ function clone(value) {
 export function entityVersion(obj) {
   if (!obj || typeof obj !== 'object') return '0';
   const relevant = obj.tasks && Array.isArray(obj.tasks) && 'startTime' in obj
-    ? { id: obj.id, name: obj.name, startTime: obj.startTime, weekDays: obj.weekDays, tasks: obj.tasks, showTasksInDayView: obj.showTasksInDayView, updatedAt: obj.updatedAt || null }
+    ? { id: obj.id, name: obj.name, startTime: obj.startTime, weekDays: obj.weekDays, tasks: obj.tasks, showTasksInDayView: obj.showTasksInDayView, ...(obj.alarm ? { alarm: obj.alarm } : {}), updatedAt: obj.updatedAt || null }
     : obj.isCalendarEvent || ('start' in obj && 'title' in obj)
-      ? { id: obj.id, title: obj.title, start: obj.start, end: obj.end, location: obj.location || '', description: obj.description || '', isFixed: obj.isFixed !== false, notATask: Boolean(obj.notATask), recurrence: obj.recurrence || null, localOverride: Boolean(obj.localOverride), updatedAt: obj.updatedAt || null }
-      : { hash: obj.hash || obj.id, name: obj.name || obj.text, durationMinutes: obj.durationMinutes, importance: obj.importance, urgency: obj.urgency, deadline: obj.deadline || null, plannerDate: obj.plannerDate || null, isFixed: Boolean(obj.isFixed), isEvent: Boolean(obj.isEvent), recurrence: obj.recurrence || null, notes: obj.notes || '', location: obj.location || '', completed: Boolean(obj.completed), isArchived: Boolean(obj.isArchived), updatedAt: obj.updatedAt || null };
+      ? { id: obj.id, title: obj.title, start: obj.start, end: obj.end, location: obj.location || '', description: obj.description || '', isFixed: obj.isFixed !== false, notATask: Boolean(obj.notATask), recurrence: obj.recurrence || null, ...(obj.alarm ? { alarm: obj.alarm } : {}), localOverride: Boolean(obj.localOverride), updatedAt: obj.updatedAt || null }
+      : { hash: obj.hash || obj.id, name: obj.name || obj.text, durationMinutes: obj.durationMinutes, importance: obj.importance, urgency: obj.urgency, deadline: obj.deadline || null, plannerDate: obj.plannerDate || null, isFixed: Boolean(obj.isFixed), isEvent: Boolean(obj.isEvent), recurrence: obj.recurrence || null, notes: obj.notes || '', location: obj.location || '', ...(obj.alarm ? { alarm: obj.alarm } : {}), completed: Boolean(obj.completed), isArchived: Boolean(obj.isArchived), updatedAt: obj.updatedAt || null };
   const str = JSON.stringify(relevant);
   let hash = 0x811c9dc5;
   for (let i = 0; i < str.length; i += 1) {
@@ -172,6 +188,7 @@ function toTaskFields(input) {
   if ('deadline' in input) out.deadline = input.deadline === null ? null : (input.deadline.length > 10 ? normStart(input.deadline) : input.deadline.slice(0, 10));
   if ('notes' in input) out.notes = input.notes;
   if ('location' in input) out.location = input.location;
+  if ('alarm' in input) out.alarm = normalizeAlarm(input.alarm);
   if ('isEvent' in input) out.isEvent = Boolean(input.isEvent);
   if ('recurrence' in input) out.recurrence = input.recurrence && input.recurrence !== 'none' ? input.recurrence : null;
   if ('start' in input) {
@@ -302,6 +319,7 @@ const ROUTINE_FIELDS = {
   },
   showStepsInDayView: { type: 'boolean', description: 'Show individual steps in the day planner timeline (default true).' },
   syncToCalendar: { type: 'boolean', description: 'Pre-fill routine steps as individual day calendar events for the next 7 days.' },
+  alarm: ALARM,
 };
 
 const EVENT_FIELDS = {
@@ -311,6 +329,7 @@ const EVENT_FIELDS = {
   location: { type: 'string', maxLength: 200, description: 'Where it happens.' },
   notes: { type: 'string', maxLength: 2000, description: 'Extra details / description.' },
   recurrence: { type: ['string', 'null'], enum: ['none', 'daily', 'weekdays', 'weekly', null], description: 'Optional repeat pattern.' },
+  alarm: ALARM,
 };
 
 // ---- the ops ------------------------------------------------------------------------------
@@ -343,7 +362,7 @@ export const OPS = {
   },
 
   update_task: {
-    description: 'Change a task: name, length, importance, urgency, deadline, fixed start, notes or location. Only the fields you send change.',
+    description: 'Change a task: name, length, importance, urgency, deadline, fixed start, notes, location or alarm. Only the fields you send change.',
     input: { type: 'object', properties: { id: ID, ...TASK_INPUT, expectedVersion: EXPECTED_VERSION, ...COMMON_WRITE }, required: ['id'] },
     plan(input, op, ctx) {
       const task = findTask(ctx.tasks, input.id);
@@ -518,6 +537,7 @@ export const OPS = {
         totalDuration: steps.reduce((sum, s) => sum + s.duration, 0),
         showTasksInDayView: input.showStepsInDayView !== false,
         syncToCalendar: Boolean(input.syncToCalendar),
+        ...('alarm' in input ? { alarm: normalizeAlarm(input.alarm) } : {}),
         updatedAt: op.createdAt || new Date().toISOString(),
       };
       const check = checkRoutinePlacement(routine, ctx.routines, ctx.routineBufferPercent, ctx.findRoutineConflicts);
@@ -548,6 +568,7 @@ export const OPS = {
         steps: ROUTINE_FIELDS.steps,
         showStepsInDayView: ROUTINE_FIELDS.showStepsInDayView,
         syncToCalendar: ROUTINE_FIELDS.syncToCalendar,
+        alarm: ALARM,
         expectedVersion: EXPECTED_VERSION,
         ...COMMON_WRITE,
       },
@@ -569,6 +590,7 @@ export const OPS = {
       if ('weekDays' in input) changes.weekDays = [...new Set(input.weekDays.map(Number))].sort((a, b) => a - b);
       if ('showStepsInDayView' in input) changes.showTasksInDayView = Boolean(input.showStepsInDayView);
       if ('syncToCalendar' in input) changes.syncToCalendar = Boolean(input.syncToCalendar);
+      if ('alarm' in input) changes.alarm = normalizeAlarm(input.alarm);
       if ('steps' in input) {
         changes.tasks = input.steps.map((s, i) => normalizeRoutineStep({
           id: s.id || op.ids.steps?.[i] || newId('st'),
@@ -707,6 +729,7 @@ export const OPS = {
         notATask: false,
         localOverride: true,
         recurrence: input.recurrence && input.recurrence !== 'none' ? input.recurrence : null,
+        ...('alarm' in input ? { alarm: normalizeAlarm(input.alarm) } : {}),
         source: 'assistant',
         updatedAt: op.createdAt || new Date().toISOString(),
       };
@@ -732,6 +755,7 @@ export const OPS = {
         location: EVENT_FIELDS.location,
         notes: EVENT_FIELDS.notes,
         recurrence: EVENT_FIELDS.recurrence,
+        alarm: ALARM,
         notATask: { type: 'boolean', description: 'If true, show the event on the calendar without blocking task time.' },
         expectedVersion: EXPECTED_VERSION,
         ...COMMON_WRITE,
@@ -775,6 +799,11 @@ export const OPS = {
           changes.end = addMinutesToStart(requestedStart, nextMinutes);
         }
 
+        // An alarm is ours only: alone, it must not cut the event off from Google's own changes.
+        if ('alarm' in input) {
+          if (!Object.keys(changes).length) changes.localOverride = Boolean(ev.localOverride);
+          changes.alarm = normalizeAlarm(input.alarm);
+        }
         if (!Object.keys(changes).length) return err('VALIDATION_ERROR', 'Nothing to change.');
         changes.updatedAt = op.createdAt || new Date().toISOString();
         const isExternal = Boolean(ev.gcalEventId || (ev.source && ev.source !== 'assistant'));
@@ -829,6 +858,73 @@ export const OPS = {
     },
   },
 
+  set_alarms: {
+    description: 'Set when up to 50 items ring, in one change: tasks, events and routines together (e.g. "no alarms this weekend", "remind me 15 min before every meeting"). For one item you can also send "alarm" in update_task / update_event / update_routine.',
+    input: {
+      type: 'object',
+      properties: { ids: { type: 'array', minItems: 1, maxItems: 50, items: ID, description: 'Ids of tasks, events or routines.' }, alarm: ALARM, ...COMMON_WRITE },
+      required: ['ids', 'alarm'],
+    },
+    plan(input, op, ctx) {
+      const alarm = normalizeAlarm(input.alarm);
+      const effects = [];
+      const before = [];
+      const missing = [];
+      [...new Set(input.ids.map(id => id.replace(/^routine:([^:]+):\d{4}-\d{2}-\d{2}$/, '$1')))].forEach(id => {
+        const task = findTask(ctx.tasks, id);
+        const routine = task ? null : findRoutine(ctx.routines, id);
+        const ev = task || routine ? null : findEvent(ctx.events, id);
+        if (task) { effects.push({ update: task.hash, changes: { alarm } }); before.push({ update: task.hash, changes: { alarm: task.alarm || null } }); }
+        else if (routine) { effects.push({ updateRoutine: routine.id, changes: { alarm } }); before.push({ updateRoutine: routine.id, changes: { alarm: routine.alarm || null } }); }
+        else if (ev) {
+          const localOverride = Boolean(ev.localOverride);
+          effects.push({ updateEvent: ev.id, changes: { alarm, localOverride } });
+          before.push({ updateEvent: ev.id, changes: { alarm: ev.alarm || null, localOverride } });
+        } else missing.push(id);
+      });
+      if (missing.length) return err('NOT_FOUND', `No task, event or routine with id ${missing.map(id => `"${id}"`).join(', ')}. Nothing was changed.`, { missing });
+      return { effects, message: `Set the alarm of ${effects.length} item(s).`, targetId: input.ids[0], targetKind: 'alarms', before };
+    },
+  },
+
+  set_alarm_settings: {
+    description: 'Change what rings by default for each kind of item, and the quiet hours. Only what you send changes. kinds: task (has its own fixed time), flexible (placed by the app), event (calendar), routine. Ask the user first: it affects every item without its own alarm.',
+    input: {
+      type: 'object',
+      properties: {
+        defaults: {
+          type: 'object',
+          properties: Object.fromEntries(ALARM_KINDS.map(kind => [kind, { type: 'object', properties: ALARM_PROPS, description: `Default alarm for kind "${kind}"; fields left out are off.` }])),
+          description: 'New default alarm per kind.',
+        },
+        quietHours: {
+          type: 'object',
+          properties: {
+            enabled: { type: 'boolean', description: 'Quiet hours on or off.' },
+            from: { type: 'string', pattern: TIME_RE, description: 'Start "HH:MM", e.g. "22:00".' },
+            to: { type: 'string', pattern: TIME_RE, description: 'End "HH:MM", e.g. "07:00" (07:00 itself rings).' },
+          },
+          description: 'Nothing rings in this window, except items with evenInQuietHours.',
+        },
+        ...COMMON_WRITE,
+      },
+    },
+    plan(input, op, ctx) {
+      const now = alarmSettings(ctx.config);
+      const defaults = { ...now.defaults };
+      Object.entries(input.defaults || {}).forEach(([kind, alarm]) => { defaults[kind] = normalizeAlarm(alarm); });
+      const quietHours = { ...now.quietHours, ...(input.quietHours || {}) };
+      if (!Object.keys(input.defaults || {}).length && !Object.keys(input.quietHours || {}).length) return err('VALIDATION_ERROR', 'Nothing to change.');
+      return {
+        effects: [{ config: { alarmDefaults: defaults, quietHours } }],
+        message: 'Changed the alarm settings.',
+        targetId: 'alarm-settings',
+        targetKind: 'config',
+        before: [{ config: { alarmDefaults: now.defaults, quietHours: now.quietHours } }],
+      };
+    },
+  },
+
   undo_change: {
     description: 'Undo a previous assistant change by its changeId (restores the previous task, routine, or event).',
     input: { type: 'object', properties: { changeId: { type: 'string', minLength: 1, description: 'The changeId returned when the change was made.' }, ...COMMON_WRITE }, required: ['changeId'] },
@@ -838,6 +934,9 @@ export const OPS = {
         return err('UNDO_UNAVAILABLE', `No applied or pending change found with id "${input.changeId}".`);
       }
       const { tool, targetId, before } = entry;
+      if ((tool === 'set_alarms' || tool === 'set_alarm_settings') && Array.isArray(before)) {
+        return { effects: before, message: `Undid ${tool}.`, undoneChangeId: input.changeId };
+      }
       if (tool === 'add_task' && targetId) {
         return { effects: [{ delete: targetId }], message: `Undid ${tool}: deleted "${entry.name || targetId}".`, undoneChangeId: input.changeId };
       }
@@ -958,7 +1057,7 @@ export function makeOp(tool, input, now = new Date()) {
 }
 
 // Plan one op against the current state. ctx: { tasks, routines, events, audit, user,
-// findConflicts, findNextFreeSlot, findRoutineConflicts, routineBufferPercent,
+// config (alarm settings), findConflicts, findNextFreeSlot, findRoutineConflicts, routineBufferPercent,
 // onConflict: 'refuse' (MCP) | 'move' (app), defaultMinutes, now }.
 export function planOp(op, ctx) {
   const def = OPS[op?.tool];
@@ -970,15 +1069,17 @@ export function planOp(op, ctx) {
 
 // Apply effects to plain arrays (MCP preview and tests). The app applies the same
 // effects through TaskStore, Routine storage, and CalendarTool instead.
-export function applyEffects({ tasks = [], tombstones = [], routines = [], events = [] }, effects, now = new Date()) {
+export function applyEffects({ tasks = [], tombstones = [], routines = [], events = [], config = {} }, effects, now = new Date()) {
   let list = [...tasks];
   let dead = [...tombstones];
   let routineList = [...routines];
   let eventList = [...events];
+  let settings = config;
   const ts = now.toISOString();
 
   effects.forEach(e => {
-    if (e.add) list.push(createTask(e.add, e.add));
+    if (e.config) settings = { ...settings, ...e.config };
+    else if (e.add) list.push(createTask(e.add, e.add));
     else if (e.update) list = list.map(t => (t.hash === e.update ? updateTask(t, e.changes) : t));
     else if (e.complete) list = list.map(t => (t.hash === e.complete ? markTaskCompleted(t, ts) : t));
     else if (e.delete) {
@@ -1018,7 +1119,7 @@ export function applyEffects({ tasks = [], tombstones = [], routines = [], event
     }
   });
 
-  return { tasks: list, tombstones: dead, routines: routineList, events: eventList };
+  return { tasks: list, tombstones: dead, routines: routineList, events: eventList, config: settings };
 }
 
 // Ops still waiting: not applied yet by the app and not too old.

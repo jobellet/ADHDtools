@@ -77,6 +77,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const routineEditModalWeekdays = document.getElementById('routine-edit-modal-weekdays');
     const routineEditModalShowTasks = document.getElementById('routine-edit-modal-show-tasks');
     const routineEditModalSyncCalendar = document.getElementById('routine-edit-modal-sync-calendar');
+    const routineAlarmHost = document.getElementById('routine-edit-modal-alarm');
+    const routineAlarmPicker = routineAlarmHost && window.AlarmPicker
+        ? window.AlarmPicker.mount(routineAlarmHost, { label: 'alarm.label', getKind: () => 'routine' })
+        : null;
     const routineEditModalTasksList = document.getElementById('routine-edit-modal-tasks-list');
     const routineFillCalendarBtn = document.getElementById('routine-fill-calendar-btn');
     const routinePickerModal = document.getElementById('routine-picker-modal');
@@ -1080,6 +1084,8 @@ USER INSTRUCTION:
         if (routineEditModalSyncCalendar) {
             routineEditModalSyncCalendar.checked = Boolean(routine.syncToCalendar);
         }
+        routineAlarmPicker?.refresh();
+        routineAlarmPicker?.set(routine.alarm);
         if (routineAiInput) {
             routineAiInput.value = '';
         }
@@ -1130,6 +1136,7 @@ USER INSTRUCTION:
             tasks: collectTaskRows(routineEditModalTasksList),
             showTasksInDayView,
             syncToCalendar,
+            alarm: routineAlarmPicker ? routineAlarmPicker.get() : (routine.alarm || null),
         };
 
         // Routines book their time (+ buffer): two routines can't share it.
@@ -1204,6 +1211,7 @@ USER INSTRUCTION:
             weekDays: selectedDays,
             tasks: steps,
             showTasksInDayView: routineEditModalShowTasks ? routineEditModalShowTasks.checked : true,
+            alarm: routineAlarmPicker ? routineAlarmPicker.get() : (routine.alarm || null),
             syncToCalendar: true,
         };
         const conflicts = window.UnifiedScheduler?.findRoutineConflicts?.(draft, routines, getBufferPercent()) || [];

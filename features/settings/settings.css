@@ -100,3 +100,68 @@
     margin-top: 0.75rem;
 }
 
+
+/* One flat list: a section is a line to open, not a card inside a card. */
+#settings .settings-panel,
+#settings .settings-toggle {
+    background: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    margin: 0;
+    padding: 0;
+}
+
+#settings .settings-grid {
+    gap: 0;
+}
+
+#settings .settings-panel {
+    border-bottom: 1px solid var(--border-color, #e5e7eb);
+}
+
+#settings .settings-toggle > summary {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-height: 56px;
+    padding: 0.25rem 0.5rem;
+}
+
+#settings .settings-content {
+    padding: 0 0.5rem 1rem;
+}
+
+#settings .settings-content .settings-panel:last-child {
+    border-bottom: 0;
+}
+
+/* A checkbox and its text stay on one line, on phones too. */
+#settings .setting-group.checkbox-group,
+#settings .setting-group.quiet-hours-times {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.6rem;
+}
+
+#settings .setting-group.checkbox-group input {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    margin: 0;
+}
+
+#settings .setting-group.checkbox-group label,
+#settings .setting-group.quiet-hours-times label {
+    margin: 0;
+    text-align: left;
+}
+
+#settings .setting-group.quiet-hours-times input {
+    width: auto;
+    min-width: 0;
+    padding: 0.5rem 0.4rem;
+    font-size: 0.95rem;
+}

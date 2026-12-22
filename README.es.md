@@ -51,6 +51,7 @@ Si las 17:00 ya están ocupadas (por ejemplo, por tu rutina de la noche), la tar
 *   **Rutinas:** pasos con tiempo, uno a uno. Cada rutina reserva su tiempo (pasos + margen); no se pueden guardar rutinas que se solapan.
 *   **Captura rápida (Añadir):** escribe o dicta una tarea con tus palabras. Funciona sin conexión; mejor con [IA](docs/ai-providers.md) si la configuras.
 *   **Planificador único:** un solo plan para tareas, rutinas y eventos, ordenado por importancia × urgencia, sin reservas dobles.
+*   **Alarmas que tú controlas:** para cada tarea, evento o rutina: minutos antes, al empezar, al terminar o nunca, con horas de silencio por la noche. Tu asistente de IA también puede configurarlas.
 
 **Otras herramientas**
 
@@ -62,7 +63,7 @@ Si las 17:00 ya están ocupadas (por ejemplo, por tu rutina de la noche), la tar
 
 **Se adapta a tu configuración**
 
-La aplicación solo muestra las opciones que usas. Por ejemplo, la importación `.ics` se oculta en cuanto Google Calendar está conectado, y los botones de IA se ocultan sin proveedor de IA. *Ajustes → General → Mostrar todas las opciones* vuelve a mostrarlo todo.
+La aplicación solo muestra las opciones que usas. Por ejemplo, la importación `.ics` se oculta en cuanto Google Calendar está conectado, y los botones de IA se ocultan sin proveedor de IA. *Ajustes → Más ajustes → Pantalla y rutinas → Mostrar todas las opciones* vuelve a mostrarlo todo.
 
 ## 🖥️ Aplicación de escritorio (opcional)
 

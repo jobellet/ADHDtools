@@ -35,7 +35,7 @@
   async function getToken({ interactive = true } = {}) {
     if (!window.GoogleAuth) throw new Error('Google auth helper not loaded');
     if (!window.GoogleAuth.getClientId()) {
-      throw new Error('No Google Client ID saved. Add one in Settings → Calendar Notifications & Google Sync first.');
+      throw new Error('No Google Client ID saved. Add one in Settings → Google Calendar & Drive first.');
     }
     return window.GoogleAuth.getAccessToken(SCOPE, { interactive });
   }
@@ -331,7 +331,7 @@
     const last = Number(localStorage.getItem(LAST_BACKUP_KEY) || 0);
     const lastDate = last ? new Date(last).toLocaleString() : null;
     if (!window.GoogleAuth?.getClientId()) {
-      status.textContent = 'Needs a Google Client ID (Settings → Calendar Notifications & Google Sync).';
+      status.textContent = 'Needs a Google Client ID (Settings → Google Calendar & Drive).';
     } else if (lastDate) {
       status.textContent = `Last backup from this device: ${lastDate}${autoSyncEnabled() ? ' (automatic sync on)' : ''}`;
     } else {

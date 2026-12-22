@@ -41,10 +41,10 @@ user's own free Apple ID. Free sideloading expires after 7 days and the store ap
 ## Alarms
 
 - The Now view sends the coming alarms with `AttentionService.scheduleAlarms` → `native_schedule_alarms`
-  (today's starts/ends from `NowState.alarmPlan`, plus tomorrow's fixed items, max 36 h ahead, max 50).
+  (from `planAlarms` in `core/alarms.js`: each item's own alarm, the defaults and the quiet hours; today, plus tomorrow's fixed items, max 36 h ahead, max 50).
   iOS keeps pending **local notifications** across app restarts, so they ring even when the app is
   closed or the screen is off; `Alarms.restoreScheduled()` re-registers them on every launch.
-- `notificationStyle` picks the sound: `intrusive` → `alarm.aiff` + repeats every 30 s until the app
+- An alarm's own `style`, else `notificationStyle`, picks the sound: `intrusive` → `alarm.aiff` + repeats every 30 s until the app
   is opened, `standard` → one `bell.aiff`, `subtle` → silent. While the app is on screen, scheduled
   notifications are suppressed (`willPresent` returns `[]`) because the web app shows its own alarm
   modal and rings via `native_start_alarm`.

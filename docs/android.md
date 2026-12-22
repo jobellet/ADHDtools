@@ -6,6 +6,7 @@ tab cannot:
 - **Alarms ring with the screen off,** and when the app is closed. When a task, routine or event
   starts or ends, your phone rings like an alarm clock, also on the lock screen. Tomorrow's routines
   and events ring too, even if you do not open the app in the morning.
+  You choose what rings, per item: see [Alarms](using-the-app.md#alarms-you-choose-what-rings).
 - **The running timer is in the notification shade** (routine step, focus timer, current task).
 - **Google stays connected.** You sign in once; the app keeps the connection.
 - **Works offline.** The app's files are inside the app.
@@ -91,7 +92,7 @@ each device signs in once.
 1. If you set up the AI assistant ([mcp.md](mcp.md)), you already have credentials in `~/.config/adhd-tools-mcp/credentials.json`. Otherwise create one:
    [Google Auth Platform → Clients](https://console.cloud.google.com/auth/clients) → **+ Create client →
    Desktop app**, in the same project as your Calendar Client ID.
-2. In the app: **More → Settings → Calendar Notifications & Google Sync**: paste the **Client ID** and the
+2. In the app: **More → Settings → Google Calendar & Drive**: paste the **Client ID** and the
    **Client secret**, then **Save**. Tip: copy the whole JSON file Google gives you and paste it into the
    **Client ID** box: both fields fill in automatically.
 3. Tap **Connect & Sync**. Chrome opens Google's page. After you allow access, tap **Back to ADHD Tools**.
@@ -107,7 +108,7 @@ You do this once. The app keeps the connection after restarts and updates.
 - **Settings → Apps → ADHD Tools → Notifications:** on, and the **Alarms** category allowed.
 - **Settings → Apps → ADHD Tools → Battery:** **Unrestricted** helps on some phones (Samsung, Xiaomi,
   Huawei stop apps in the background).
-- The alarm style follows **More → Settings → General → Alarm & notification style**: *intrusive* rings like an
+- The alarm style follows **More → Settings → Alarms → Usual sound**: *intrusive* rings like an
   alarm clock, *standard* plays one sound, *subtle* is silent.
 - An alarm turns the screen on and opens the app over the lock screen. It rings until you touch the screen
   or tap **Stop**. When the app is already open, it shows its own alarm (with **Done** and **Snooze**) instead.
