@@ -6,6 +6,7 @@ things a browser tab cannot:
 - **Alarms ring with the screen off,** and when the app is closed. When a task, routine step or
   event starts or ends, your iPhone/iPad rings like an alarm clock, also on the lock screen.
   Tomorrow's routines and events ring too, even if you do not open the app in the morning.
+  You choose what rings, per item: see [Alarms](using-the-app.md#alarms-you-choose-what-rings).
 - **Google stays connected.** You sign in once; the app keeps the connection.
 - **Works offline.** The app's files are inside the app.
 - **Voice input** with iOS speech recognition.

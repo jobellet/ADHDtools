@@ -32,16 +32,18 @@ final class Alarms {
         center.add(UNNotificationRequest(identifier: "now-\(UUID().uuidString)", content: content, trigger: nil))
     }
 
-    // MARK: Scheduled alarms (native_schedule_alarms): [{ id, at: ms, title, body }]
+    // MARK: Scheduled alarms (native_schedule_alarms): [{ id, at: ms, title, body, style? }]
+    // An alarm's own `style` wins over the common one.
 
     static func schedule(alarms: Any?, style: String) {
         center.removePendingNotificationRequests(withIdentifiers: pendingIds())
         let now = Date()
         let list = (alarms as? [[String: Any]]) ?? []
-        let parsed = list.compactMap { item -> (id: String, at: Date, title: String, body: String)? in
+        let parsed = list.compactMap { item -> (id: String, at: Date, title: String, body: String, style: String)? in
             guard let id = item["id"] as? String, let at = item["at"] as? Double else { return nil }
             return (id, Date(timeIntervalSince1970: at / 1000),
-                    item["title"] as? String ?? "", item["body"] as? String ?? "")
+                    item["title"] as? String ?? "", item["body"] as? String ?? "",
+                    item["style"] as? String ?? style)
         }
         .filter { $0.at > now && $0.at.timeIntervalSince(now) < maxAheadSeconds }
         .sorted { $0.at < $1.at }
@@ -52,10 +54,10 @@ final class Alarms {
             let content = UNMutableNotificationContent()
             content.title = alarm.title
             content.body = alarm.body
-            content.userInfo = ["kind": "scheduled", "soundOn": style != "subtle"]
-            if style == "subtle" {
+            content.userInfo = ["kind": "scheduled", "soundOn": alarm.style != "subtle"]
+            if alarm.style == "subtle" {
                 content.sound = nil
-            } else if style == "standard" {
+            } else if alarm.style == "standard" {
                 content.sound = UNNotificationSound(named: UNNotificationSoundName("bell.aiff"))
             } else {
                 content.sound = UNNotificationSound(named: UNNotificationSoundName("alarm.aiff"))
@@ -66,7 +68,7 @@ final class Alarms {
             center.add(UNNotificationRequest(identifier: baseId, content: content,
                                              trigger: UNTimeIntervalNotificationTrigger(timeInterval: delay, repeats: false)))
             ids.append(baseId)
-            let isIntrusive = style != "standard" && style != "subtle"
+            let isIntrusive = alarm.style != "standard" && alarm.style != "subtle"
             if isIntrusive {
                 for rep in 1...intrusiveRepeats {
                     let repeatId = "\(baseId)-r\(rep)"
@@ -76,7 +78,7 @@ final class Alarms {
                 }
             }
             stored.append(["id": alarm.id, "at": alarm.at.timeIntervalSince1970 * 1000,
-                           "title": alarm.title, "body": alarm.body])
+                           "title": alarm.title, "body": alarm.body, "style": alarm.style])
         }
         UserDefaults.standard.set(["style": style, "alarms": stored, "ids": ids], forKey: storeKey)
     }

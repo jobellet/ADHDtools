@@ -268,6 +268,49 @@ describe('MCP server (stdio, local folder)', () => {
     }
   });
 
+  test('alarms: an agent reads what rings, sets it finely for tasks, events and routines, changes the defaults, and undoes', async () => {
+    const alarmDir = mkdtempSync(join(tmpdir(), 'adhd-mcp-alarms-'));
+    writeBackup(alarmDir);
+    const s = startServer({ ADHD_MCP_DATA_DIR: alarmDir });
+    const rings = async () => (await s.call('list_alarms', { date: TOMORROW })).data;
+    try {
+      let day = await rings();
+      const find = name => day.rings.filter(r => r.name === name).map(r => `${r.at.slice(11)} ${r.rings} ${r.sound} ${r.setBy}`);
+      assert.deepEqual(find('Dentist'), ['09:50 10 min before the start notification default']);
+      const event = day.rings.find(r => r.name === 'Dentist').id;
+      const routine = day.rings.find(r => r.name === 'Morning routine').id;
+
+      const added = await s.call('add_task', { name: 'Medicine', minutes: 5, start: `${TOMORROW}T23:30`, alarm: { atStart: true, atEnd: true, sound: 'alarm', evenInQuietHours: true } });
+      assert.equal(added.isError, false, added.text);
+      await s.call('add_task', { name: 'Read', minutes: 20, start: `${TOMORROW}T22:30` });
+      const set = await s.call('set_alarms', { ids: [event, routine], alarm: { beforeMinutes: [60, 15] } });
+      assert.equal(set.isError, false, set.text);
+      day = await rings();
+      assert.deepEqual(find('Dentist'), ['09:00 60 min before the start notification item', '09:45 15 min before the start notification item']);
+      assert.deepEqual(find('Medicine'), ['23:30 at the start alarm item', '23:35 at the end alarm item']);
+      assert.deepEqual(day.silencedByQuietHours.map(r => r.name).sort(), ['Morning routine', 'Morning routine', 'Read'], '06:00, 06:45 and 22:30 are quiet');
+
+      const settings = await s.call('set_alarm_settings', { defaults: { task: { atEnd: true } }, quietHours: { from: '23:00' } });
+      assert.equal(settings.isError, false, settings.text);
+      day = await rings();
+      assert.deepEqual(find('Read'), ['22:50 at the end alarm default']);
+      assert.deepEqual(day.quietHours, { enabled: true, from: '23:00', to: '07:00' });
+
+      await s.call('undo_change', { changeId: settings.data.changeId });
+      await s.call('undo_change', { changeId: set.data.changeId });
+      day = await rings();
+      assert.deepEqual(find('Dentist'), ['09:50 10 min before the start notification default']);
+      assert.equal(day.quietHours.from, '22:00');
+
+      const wrong = await s.call('set_alarms', { ids: [event, 'nope'], alarm: null });
+      assert.match(wrong.text, /nope/);
+      assert.match((await s.call('update_task', { id: 'big', alarm: { beforeMinutes: [0] } })).text, /≥ 1/);
+    } finally {
+      s.stop();
+      rmSync(alarmDir, { recursive: true, force: true });
+    }
+  });
+
   test('bad input and unknown tools are errors, not crashes', async () => {
     assert.match((await server.call('add_task', { minutes: 5 })).text, /name is required/);
     assert.match((await server.call('update_task', { id: 'nope', name: 'x' })).text, /No task/);
@@ -506,7 +549,7 @@ describe('npm run mcp:check', () => {
       writeFileSync(config, JSON.stringify({ mcpServers: { 'adhd-tools': { command: process.execPath, args: [SERVER], env: { ADHD_MCP_DATA_DIR: home } } } }));
       const good = await run(env);
       assert.equal(good.code, 0, good.out);
-      assert.match(good.out, /can start the server: 20 tools/);
+      assert.match(good.out, /can start the server: 23 tools/);
 
       writeFileSync(config, JSON.stringify({ mcpServers: { 'adhd-tools': { command: '/nowhere/bin/node', args: [SERVER] } } }));
       const broken = await run({ ...env, ADHD_MCP_DATA_DIR: '', ADHD_MCP_CREDENTIALS: join(home, 'none.json') });

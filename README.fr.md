@@ -51,6 +51,7 @@ Si 17:00 est déjà pris (par exemple par votre routine du soir), la tâche pass
 *   **Routines :** des étapes minutées, une à la fois. Chaque routine réserve son temps (étapes + marge) ; deux routines qui se chevauchent ne peuvent pas être enregistrées.
 *   **Ajout rapide (Ajouter) :** écrivez ou dictez une tâche avec vos mots. Marche hors ligne ; mieux avec l’[IA](docs/ai-providers.md) si elle est configurée.
 *   **Planificateur unique :** un seul plan pour les tâches, routines et événements, trié par importance × urgence, sans double réservation.
+*   **Des alarmes que vous contrôlez :** pour chaque tâche, événement ou routine : quelques minutes avant, au début, à la fin ou jamais, avec des heures calmes la nuit. Votre assistant IA peut aussi les régler.
 
 **Autres outils**
 
@@ -62,7 +63,7 @@ Si 17:00 est déjà pris (par exemple par votre routine du soir), la tâche pass
 
 **S’adapte à votre configuration**
 
-L’application ne montre que les options que vous utilisez. Par exemple, l’import `.ics` est masqué dès que Google Agenda est connecté, et les boutons IA sont masqués sans fournisseur d’IA. *Paramètres → General → Afficher toutes les options* réaffiche tout.
+L’application ne montre que les options que vous utilisez. Par exemple, l’import `.ics` est masqué dès que Google Agenda est connecté, et les boutons IA sont masqués sans fournisseur d’IA. *Paramètres → Plus de réglages → Affichage et routines → Afficher toutes les options* réaffiche tout.
 
 ## 🖥️ Application de bureau (facultatif)
 

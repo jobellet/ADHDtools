@@ -20,7 +20,7 @@ Setup guide: [docs/mcp.md](mcp.md).
 
 **Where:** in the app, *More → About → Sync Across Devices*.
 **Why:** the app is not connected to Google yet.
-**Fix:** follow [Google Calendar sync, Step A](google-calendar-sync.md#step-a--create-a-free-google-cloud-oauth-client-id). It creates the *Web application* client that the app uses. Then paste its Client ID in *More → Settings → Calendar Notifications & Google Sync*.
+**Fix:** follow [Google Calendar sync, Step A](google-calendar-sync.md#step-a--create-a-free-google-cloud-oauth-client-id). It creates the *Web application* client that the app uses. Then paste its Client ID in *More → Settings → Google Calendar & Drive*.
 
 <a name="origin-mismatch"></a>
 ### "Error 400: origin_mismatch" or "redirect_uri_mismatch" (when you connect in the app)

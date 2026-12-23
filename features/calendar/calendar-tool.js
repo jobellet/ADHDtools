@@ -341,7 +341,13 @@
     if (updates.source !== undefined) ev.source = updates.source;
     if (updates.isFixed !== undefined) ev.isFixed = updates.isFixed;
     if (updates.notATask !== undefined) ev.notATask = updates.notATask;
-    ev.localOverride = updates.localOverride !== undefined ? Boolean(updates.localOverride) : true;
+    if (updates.alarm !== undefined) {
+      // An alarm belongs to the whole series, and is ours only: Google must keep moving the event.
+      events.filter(e => e.calendarUid && e.calendarUid === ev.calendarUid).forEach(e => { e.alarm = updates.alarm; });
+      ev.alarm = updates.alarm;
+    }
+    const onlyAlarm = Object.keys(updates).every(k => k === 'alarm' || k === 'updatedAt');
+    if (!onlyAlarm) ev.localOverride = updates.localOverride !== undefined ? Boolean(updates.localOverride) : true;
     ev.updatedAt = new Date().toISOString();
     normalizeEvent(ev);
     saveEvents(events);
@@ -706,9 +712,13 @@
       });
     });
 
+    // Google does not know our alarms: new and changed events keep the one of their series.
+    const alarms = new Map(existing.filter(ev => ev.alarm && ev.calendarUid).map(ev => [ev.calendarUid, ev.alarm]));
+
     const deleted = readDeletedIds();
     incoming.forEach(ev => {
       if (isEventDeleted(ev, deleted)) return;
+      if (ev.alarm === undefined && alarms.has(ev.calendarUid)) ev.alarm = alarms.get(ev.calendarUid);
       const key = getKey(ev);
       const current = merged.get(key);
       if (current && current.localOverride) return;
@@ -780,8 +790,12 @@
   function checkVoiceAnnouncements() {
     if (!voiceEnabled) return;
     const now = new Date();
+    const alarms = window.TaskAlarms;
+    if (alarms?.inQuietHours(now, alarms.alarmSettings(getConfig()).quietHours)) return;
     events.forEach(ev => {
       if (!ev.start) return;
+      const own = alarms?.normalizeAlarm(ev.alarm);
+      if (own && alarms.isSilentAlarm(own)) return; // the user wants no alarm for this event
       const start = new Date(ev.start);
       if (isNaN(start)) return;
       const diffMin = (start - now) / 60000;

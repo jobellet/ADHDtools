@@ -275,7 +275,7 @@
           const key = isNativeApp() ? 'creds.missingNative' : 'creds.missingWeb';
           const fallback = isNativeApp()
             ? 'This file has only the browser Google Client ID. This app needs the "Desktop app" client (ID + secret). On your computer, save the file from the desktop app or run "npm run keys:file", then load that file here. Other keys loaded: {count}.'
-            : 'This file has only the "Desktop app" Google client. The browser needs a "Web application" Client ID: enter it in Settings → Calendar Notifications & Google Sync. Other keys loaded: {count}.';
+            : 'This file has only the "Desktop app" Google client. The browser needs a "Web application" Client ID: enter it in Settings → Google Calendar & Drive. Other keys loaded: {count}.';
           setStatus(st, t(key, fallback, { count }), 'err');
           return;
         }

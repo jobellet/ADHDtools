@@ -160,9 +160,12 @@ document.addEventListener('DOMContentLoaded', () => {
     setTimeout(() => status.classList.remove('visible'), 2500);
   }
 
+  // Every change is saved at once: there is no Save button to forget.
   if (form) {
-    form.addEventListener('submit', (event) => {
-      event.preventDefault();
+    const ours = new Set(Object.values(fields).filter(Boolean));
+    form.addEventListener('submit', event => event.preventDefault()); // Enter in a field
+    form.addEventListener('change', (event) => {
+      if (!ours.has(event.target)) return;
       const updates = {
         dayStart: fields.dayStart?.value || window.ConfigManager.DEFAULT_CONFIG.dayStart,
         dayEnd: fields.dayEnd?.value || window.ConfigManager.DEFAULT_CONFIG.dayEnd,
@@ -189,7 +192,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       const updated = window.ConfigManager.updateConfig(updates);
       populateFields(updated);
-      showStatus('Settings saved');
+      showStatus(window.I18n?.t ? window.I18n.t('settings.saved') : 'Saved');
     });
   }
 

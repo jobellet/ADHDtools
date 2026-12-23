@@ -14,7 +14,7 @@ The app can save a snapshot into a **private Google Drive app folder** (hidden f
 
 You need a Google OAuth Client ID — the **same one used for Google Calendar sync**. Follow [Step A of the Google Calendar tutorial](google-calendar-sync.md#step-a--create-a-free-google-cloud-oauth-client-id), and make sure you also enable the **Google Drive API** in your Google Cloud project (APIs & Services → Library → Google Drive API → Enable).
 
-Then on **each device**: open **More → Settings → Calendar Notifications & Google Sync** and save the same Client ID in the **Google Calendar API** box.
+Then on **each device**: open **More → Settings → Google Calendar & Drive** and save the same Client ID in the **Google Calendar API** box.
 
 ### Back up (on the device that has your data)
 
@@ -34,7 +34,7 @@ Repeat backup/restore whenever you want to push fresh data around.
 
 Leave **“Automatic sync”** checked (**More → About**, under the Drive buttons) and all devices signed into the same Google account stay in sync automatically:
 
-- **Unified sign-in:** connecting Google in **Settings → Calendar Notifications & Google Sync** grants both Calendar and Drive `appDataFolder` access at once, immediately activating live Drive sync.
+- **Unified sign-in:** connecting Google in **Settings → Google Calendar & Drive** grants both Calendar and Drive `appDataFolder` access at once, immediately activating live Drive sync.
 - **Continuous push & pull:** local edits (adding/completing tasks, editing task breakdowns, starting or advancing a routine or Pomodoro, logging habits, claiming rewards) are automatically pushed to Drive within ~3.5 seconds. Open devices check for remote updates every 15 seconds (and immediately when you focus or unlock the app) and apply changes live in-place without reloading the page.
 - **Never opens a Google popup on its own** — automatic sync only runs when you have already granted access. Uncheck it anytime to go fully manual.
 

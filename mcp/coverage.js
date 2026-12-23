@@ -56,6 +56,7 @@ export const taskFields = {
   needsBreakdown: 'no: break_down_task does the split directly',
   locationCoords: 'no: set by the app when the user picks a place',
   startLocationCoords: 'no: set by the app for travel time',
+  alarm: 'write',
   travelMode: 'no: chosen in the app for travel time',
 };
 
@@ -103,6 +104,8 @@ export const globals = {
   TaskStore: 'tool:list_tasks',
   TaskModel: 'tool:add_task',
   UnifiedScheduler: 'tool:get_schedule',
+  TaskAlarms: 'tool:list_alarms',
+  AlarmPicker: 'no: form control of the app',
   RoutineEvents: 'tool:fill_routine_calendar',
   AttentionService: 'no: browser and native attention UI bridge',
   NowState: 'tool:get_overview',

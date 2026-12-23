@@ -48,7 +48,11 @@
 
   function runEffect(e, flags, gcalQueue) {
     const store = window.TaskStore;
-    if (e.add) {
+    if (e.config) {
+      // Alarm settings only (core/assistant-ops.js, set_alarm_settings).
+      const { alarmDefaults, quietHours } = e.config;
+      window.ConfigManager?.updateConfig({ alarmDefaults, quietHours });
+    } else if (e.add) {
       store.addTask(e.add);
       flags.tasks = true;
     } else if (e.update) {
@@ -71,7 +75,7 @@
       flags.routines = true;
     } else if (e.updateRoutine) {
       const routines = readList(ROUTINES_KEY).map(r => (r && String(r.id) === String(e.updateRoutine)
-        ? { ...r, ...e.changes, id: r.id }
+        ? { ...r, updatedAt: new Date().toISOString(), ...e.changes, id: r.id }
         : r));
       localStorage.setItem(ROUTINES_KEY, JSON.stringify(routines));
       flags.routines = true;
@@ -105,7 +109,8 @@
           })();
       flags.events = true;
       const target = updated || (beforeEv ? { ...beforeEv, ...e.changes } : null);
-      if (target?.gcalEventId) gcalQueue.push({ action: 'update', event: target });
+      const ours = Object.keys(e.changes || {}).every(k => ['alarm', 'localOverride', 'updatedAt'].includes(k)); // Google has no use for it
+      if (target?.gcalEventId && !ours) gcalQueue.push({ action: 'update', event: target });
     } else if (e.removeRoutineEvent) {
       const beforeEv = findEventLocal(e.removeRoutineEvent);
       if (window.CalendarTool?.deleteEvent) {
@@ -168,6 +173,7 @@
       user: window.UserContext?.getActiveUser?.() || null,
       onConflict,
       now,
+      config: cfg,
       defaultMinutes: Number(cfg.defaultTaskMinutes) || 25,
       routineBufferPercent: Number(cfg.routineBufferPercent) || 10,
       findConflicts: args => scheduler.findConflicts(args),

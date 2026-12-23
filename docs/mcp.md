@@ -202,6 +202,7 @@ npm run mcp:check
 ## Step 5 — Try it
 
 - *"What does tomorrow look like, and where could I fit 45 minutes of deep work?"*
+- *"What will ring today? Keep only the alarms for my appointments, 15 minutes before."*
 - *"Move my morning routine 30 minutes earlier on weekdays and add a 10-minute 'medication' step after breakfast."*
 - *"Move Thursday's dentist appointment to Friday afternoon."*
 - *"My tax report is too big. Split it into 20-minute steps."*
@@ -233,6 +234,9 @@ npm run mcp:check
 | `add_event` | `events:write` | Add a fixed calendar event (never a task; syncs to Google Calendar if connected) |
 | `update_event` | `events:write` | Move, resize, or edit an event (works for both app events and synced Google/ICS events) |
 | `delete_event` | `events:write` | Delete an event and prevent Google/ICS re-sync from bringing it back |
+| `list_alarms` | What will ring on a day, when and why; the defaults and the quiet hours |
+| `set_alarms` | When up to 50 tasks, events or routines ring (minutes before, start, end, sound, at night) |
+| `set_alarm_settings` | The default alarms for each kind of item, and the quiet hours |
 | `undo_change` | `write` (or matching domain) | Revert a change by `changeId` using its saved before-snapshot |
 
 ### MCP Resources & Prompts

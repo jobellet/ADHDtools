@@ -155,7 +155,7 @@
     const id = String(mcpClient?.clientId || '').trim();
     const secret = String(mcpClient?.clientSecret || '').trim();
     if (id && secret) return { clientId: id, clientSecret: secret };
-    throw new Error('Desktop and Android apps need a "Desktop app" OAuth Client ID and Client Secret from Google Cloud Console. Enter them in Settings → Calendar Notifications & Google Sync.');
+    throw new Error('Desktop and Android apps need a "Desktop app" OAuth Client ID and Client Secret from Google Cloud Console. Enter them in Settings → Google Calendar & Drive.');
   }
 
   async function postToken(params) {

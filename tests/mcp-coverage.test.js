@@ -56,6 +56,8 @@ const SAMPLES = {
   add_event: { name: 'Call', start: '2099-01-03T14:00', minutes: 30, location: 'Phone', notes: 'n' },
   update_event: { id: 'e1', start: '2099-01-03T15:00', minutes: 45 },
   delete_event: { id: 'e1' },
+  set_alarms: { ids: ['p1', 'r1', 'e1'], alarm: { beforeMinutes: [10], atEnd: true } },
+  set_alarm_settings: { defaults: { event: { beforeMinutes: [15] } }, quietHours: { from: '21:30' } },
   undo_change: { changeId: 'op-prior' },
 };
 

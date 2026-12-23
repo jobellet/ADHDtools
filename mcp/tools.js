@@ -20,6 +20,7 @@ globalThis.localStorage = {
 const scheduler = await import('../core/scheduler.js');
 const { isPassiveOrAllDay } = await import('../core/task-model.js');
 const { migrateRoutinesList } = await import('../core/routine-events.js');
+const { alarmSettings, normalizeAlarm, planAlarms, slotsFromBlocks } = await import('../core/alarms.js');
 const ops = await import('../core/assistant-ops.js');
 const { OPS, INBOX_FILENAME, APPLIED_KEY, makeOp, planOp, applyEffects, pendingOps, emptyInbox, clock, localDate, entityVersion } = ops;
 
@@ -75,6 +76,7 @@ export const TOOL_SCOPES = {
   find_free_slots: 'read',
   list_routines: 'read',
   list_events: 'read',
+  list_alarms: 'read',
   add_task: 'tasks:write',
   update_task: 'tasks:write',
   schedule_task: 'tasks:write',
@@ -88,6 +90,8 @@ export const TOOL_SCOPES = {
   add_event: 'events:write',
   update_event: 'events:write',
   delete_event: 'events:write',
+  set_alarms: 'tasks:write',
+  set_alarm_settings: 'tasks:write',
   undo_change: 'write',
 };
 
@@ -129,7 +133,7 @@ export async function loadState(store, now = new Date()) {
   waiting.forEach(op => {
     const plan = planOp(op, context(state, 'move'));
     if (plan.error) { state.pending.push({ op, error: plan.error }); return; }
-    ({ tasks: state.tasks, tombstones: state.tombstones, routines: state.routines, events: state.events } = applyEffects(state, plan.effects, now));
+    ({ tasks: state.tasks, tombstones: state.tombstones, routines: state.routines, events: state.events, config: state.config } = applyEffects(state, plan.effects, now));
     memory.set('adhd-calendar-events', JSON.stringify(state.events));
     memory.set('adhd-deleted-tasks', JSON.stringify(state.tombstones));
     state.audit.push({
@@ -171,6 +175,7 @@ function context(state, onConflict) {
     user: state.activeUser,
     onConflict,
     now: state.now,
+    config: state.config,
     defaultMinutes: Number(state.config.defaultTaskMinutes) || 25,
     routineBufferPercent: Number(state.config.routineBufferPercent) || 10,
     findConflicts: args => scheduler.findConflicts({ ...args, overrides: o }),
@@ -178,6 +183,8 @@ function context(state, onConflict) {
     findRoutineConflicts: (r, list, pct) => scheduler.findRoutineConflicts(r, list, pct),
   };
 }
+
+const SOUND_OF_STYLE = { intrusive: 'alarm', standard: 'notification', subtle: 'silent' };
 
 // ---- views ---------------------------------------------------------------------------------
 function taskView(t, now) {
@@ -199,6 +206,7 @@ function taskView(t, now) {
   if (t.location) view.location = t.location;
   if (t.dependency) view.waitsFor = t.dependency;
   if (t.parentId) view.stepOf = t.parentId;
+  if (normalizeAlarm(t.alarm)) view.alarm = normalizeAlarm(t.alarm);
   return view;
 }
 
@@ -231,6 +239,7 @@ function eventView(ev) {
   if (ev.location) view.location = ev.location;
   if (ev.description) view.notes = ev.description;
   if (ev.recurrence) view.recurrence = ev.recurrence;
+  if (normalizeAlarm(ev.alarm)) view.alarm = normalizeAlarm(ev.alarm);
   if (ev.routineId) {
     view.routineId = ev.routineId;
     if (ev.routineName) view.routineName = ev.routineName;
@@ -329,6 +338,7 @@ const TOOL_TITLES = {
   find_free_slots: 'Find Free Slots',
   list_routines: 'List Routines',
   list_events: 'List Calendar Events',
+  list_alarms: 'List Alarms',
   add_task: 'Add Task',
   update_task: 'Update Task',
   schedule_task: 'Schedule Task',
@@ -342,6 +352,8 @@ const TOOL_TITLES = {
   add_event: 'Add Calendar Event',
   update_event: 'Update Calendar Event',
   delete_event: 'Delete Calendar Event',
+  set_alarms: 'Set Alarms',
+  set_alarm_settings: 'Set Alarm Settings',
   undo_change: 'Undo Assistant Change',
 };
 
@@ -410,6 +422,50 @@ export const READ_TOOLS = {
       return { date: day, ...timezoneInfo(state.now), minutes, free: freeSlots(state, day, minutes, fromTime, toTime) };
     },
   },
+  list_alarms: {
+    description: 'What will ring and when, for a day (default today, from now on): each ring with its item, whether it comes before the start, at the start or at the end, its sound, and whether it is the item\'s own setting or the default. Also the rings silenced by quiet hours, and the current defaults and quiet hours.',
+    input: { type: 'object', properties: { date: DATE } },
+    run(state, { date } = {}) {
+      const today = localDate(state.now);
+      const day = date || today;
+      const settings = alarmSettings(state.config);
+      const dayStart = new Date(`${day}T00:00:00`);
+      let slots;
+      if (day === today) {
+        const pending = mine(state).filter(t => !t.completed && !isCalendarTaskCopy(t));
+        slots = scheduler.buildSchedule({ tasks: pending, now: state.now, config: overrides(state) }).map(s => ({
+          task: s.task,
+          startTime: new Date(dayStart.getFullYear(), dayStart.getMonth(), dayStart.getDate(), 0, s.scheduledStart),
+          endTime: new Date(dayStart.getFullYear(), dayStart.getMonth(), dayStart.getDate(), 0, s.scheduledEnd),
+        }));
+      } else {
+        slots = slotsFromBlocks(scheduler.getBusyBlocks(day, overrides(state)), day);
+      }
+      const from = day === today ? state.now : new Date(dayStart.getTime() - 1);
+      const rings = planAlarms({ slots, now: from, config: state.config, settings, horizonHours: 48, includeQuiet: true })
+        .filter(a => localDate(new Date(a.at)) === day)
+        .map(a => ({
+          at: `${day}T${clock(new Date(a.at).getHours() * 60 + new Date(a.at).getMinutes())}`,
+          name: a.name,
+          id: a.itemKind === 'routine' ? String(a.slot.task.routineId || a.slot.task.hash) : (a.slot.task.hash || null),
+          itemKind: a.itemKind,
+          rings: a.kind === 'before' ? `${a.minutes} min before the start` : (a.kind === 'start' ? 'at the start' : 'at the end'),
+          sound: SOUND_OF_STYLE[a.style || state.config.notificationStyle] || 'alarm',
+          setBy: a.custom ? 'item' : 'default',
+          quiet: a.quiet,
+        }));
+      const strip = ({ quiet, ...ring }) => ring;
+      return {
+        date: day,
+        ...timezoneInfo(state.now),
+        alarmsOn: state.config.desktopNotifications !== false,
+        rings: rings.filter(r => !r.quiet).map(strip),
+        silencedByQuietHours: rings.filter(r => r.quiet).map(strip),
+        defaults: settings.defaults,
+        quietHours: settings.quietHours,
+      };
+    },
+  },
   list_routines: {
     description: 'The user\'s routines: ids, steps (with ids and durations), start time, weekdays (numbers 0..6 and names), booked time (steps + buffer), and version.',
     input: { type: 'object', properties: {} },
@@ -435,6 +491,7 @@ export const READ_TOOLS = {
           showStepsInDayView: r.showTasksInDayView !== false,
           syncToCalendar: Boolean(r.syncToCalendar),
           bookedMinutes: scheduler.routineBookedMinutes(r, bufferPercent),
+          ...(normalizeAlarm(r.alarm) ? { alarm: normalizeAlarm(r.alarm) } : {}),
           version: entityVersion(r),
         })),
       };

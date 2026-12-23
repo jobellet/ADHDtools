@@ -32,7 +32,9 @@ export async function startServer() {
 }
 
 export async function launch() {
-  return chromium.launch();
+  // CHROMIUM_PATH: use a browser that is already installed (sandboxes with another Playwright build).
+  const executablePath = process.env.CHROMIUM_PATH;
+  return chromium.launch(executablePath ? { executablePath } : {});
 }
 
 // Open the app with seeded localStorage and a fixed clock.

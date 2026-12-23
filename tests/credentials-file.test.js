@@ -30,15 +30,15 @@ function makeSandbox(initial = {}, { native = false, google = null } = {}) {
 
 for (const pass of ['', 'correct horse battery']) {
   test(`credentials file round-trip (${pass ? 'locked' : 'one click'})`, async () => {
-    const a = makeSandbox({ geminiApiKey: 'k1', gcalClientId: 'cid', other: 'x' });
+    const a = makeSandbox({ geminiApiKey: 'gemini-key-1', gcalClientId: 'cid', other: 'x' });
     const text = await a.cs.buildFile(pass);
-    assert.equal(text.includes('k1'), !pass);
+    assert.equal(text.includes('gemini-key-1'), !pass);
     const b = makeSandbox();
     const { count, google } = await b.cs.openFile(b.cs.parseFile(text), pass);
     assert.equal(count, 2);
     assert.equal(google, 'web');
     assert.equal(b.store.get('gcalClientId'), 'cid');
-    assert.equal(b.store.get('geminiApiKey'), 'k1');
+    assert.equal(b.store.get('geminiApiKey'), 'gemini-key-1');
     assert.equal(b.store.has('other'), false);
   });
 }

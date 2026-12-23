@@ -31,9 +31,9 @@ User guide: [../docs/android.md](../docs/android.md). Build: `npm run android:bu
 ## Alarms
 
 - The Now view sends the coming alarms with `AttentionService.scheduleAlarms` → `native_schedule_alarms`
-  (today's starts/ends from `NowState.alarmPlan`, plus tomorrow's fixed items). Countdowns (routine step,
+  (from `planAlarms` in `core/alarms.js`: each item's own alarm, the defaults and the quiet hours; today, plus tomorrow's fixed items). Countdowns (routine step,
   focus timer, current task) arrive through `native_update_tray`: a chronometer notification + one end alarm.
-- `notificationStyle` picks the channel: `intrusive` → **Alarms** (alarm sound repeats until opened or
+- An alarm's own `style`, else `notificationStyle`, picks the channel: `intrusive` → **Alarms** (alarm sound repeats until opened or
   stopped, full screen on the lock screen), `standard` → **Reminders** (one sound), `subtle` → **Quiet reminders**.
 - An alarm that opens the app (full screen, over the lock screen) keeps ringing until the user touches the
   screen, taps **Stop**, or dismisses the web app's alarm (`native_stop_alarm`). When the user opens the app
