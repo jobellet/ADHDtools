@@ -48,6 +48,9 @@ All apps share the web code, so a fix there reaches all three. The native layers
 - **New top-level folder of web files:** add it to `scripts/web-assets.json` (used by both native builds).
 - **Version:** change it in `package.json` and `src-tauri/Cargo.toml` (the test checks they match).
 - CI builds the APK (`android` job) and compile-checks the desktop app (`desktop` job) on every PR.
+- On `main`, `scripts/ci-android-signing.sh` loads the release key from the GitHub secrets
+  `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD`. The download is published only when that key signed it
+  (`tests/android-signing.test.js`). Never load the key for pull requests.
 
 ## Rules
 

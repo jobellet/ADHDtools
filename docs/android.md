@@ -21,7 +21,11 @@ It is not in the Play Store. You can download the pre-built APK directly from Gi
 2. Tap **ADHD-Tools.apk** to download.
 3. When prompted, allow Chrome (or your browser) to install apps, then tap **Install**.
 
-*(Alternatively, go to [GitHub Actions](https://github.com/jobellet/ADHDtools/actions), tap the latest CI run, and download the `ADHD-Tools-Android-APK` artifact.)*
+**If Android refuses an update** ("App not installed", "package conflicts with an existing package"): the app on
+your phone was signed with another key. GitHub downloads made before the owner set up
+[signing](#sign-the-github-downloads-repository-owner) each had a different one. Uninstalling
+deletes the data on the phone, so first sync it to Google Drive (**Connect & Sync**) and check on another device that
+your tasks are there. Then uninstall the app, install the new one and connect Google again. You do this once.
 
 ## Build the app yourself (optional)
 
@@ -44,6 +48,25 @@ The app is now in `dist-android/ADHD-Tools.apk`.
 The first build creates **your signing key** in `~/.config/adhd-tools-android/`. **Back up this
 folder.** Android installs an update over the old app (and keeps your data) only if the same key
 signed it. Without the key, you must uninstall the app (and lose its data) before you install a new build.
+
+## Sign the GitHub downloads (repository owner)
+
+GitHub builds the download on every push to `main`. It must use **your** signing key, so that updates install over
+the old app. In the `ADHDtools` folder, on the computer that has `~/.config/adhd-tools-android/`, run these two
+commands once (they need the [GitHub CLI](https://cli.github.com)):
+
+```bash
+base64 < ~/.config/adhd-tools-android/release.jks | gh secret set ANDROID_KEYSTORE_BASE64
+```
+
+```bash
+sed -n 's/^storePassword=//p' ~/.config/adhd-tools-android/signing.properties | tr -d '\n' | gh secret set ANDROID_KEYSTORE_PASSWORD
+```
+
+The next push to `main` publishes an app signed with your key: the same one as `npm run android:build`. Until both
+secrets exist, GitHub still builds the app but does not replace the download. GitHub never shows a secret again, and
+the workflow does not load the key for pull requests. Anyone who can push to the repository could change that, so
+give write access only to people you trust.
 
 ## Put it on your phone
 
