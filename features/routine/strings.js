@@ -3,6 +3,12 @@
 // Use in JS: I18n.t('key', { name: value }); in HTML: data-i18n="key".
 I18n.register({
   en: {
+    'routine.noDays': 'No days set',
+    'routine.everyDay': 'Every day',
+    'routine.run': 'Run routine',
+    'routine.pickerEmpty': 'No routines yet. Create one in the Routines tab.',
+    'routine.moveUp': 'Move up',
+    'routine.moveDown': 'Move down',
     "routine.overlap": "“{name}” ({start}, {min} min with buffer) overlaps “{other}” at {otherStart}. Pick another time or other days.",
     "routine.bookingNote": "A routine books its time in your day plan (steps + buffer from Settings). Nothing else can be scheduled on top of it.",
     "routine.meta": "{n} steps · {min} min (books {booked})",
@@ -50,6 +56,12 @@ I18n.register({
     "player.routineDoneNotifyBody": "You completed {name}!",
   },
   fr: {
+    'routine.noDays': 'Aucun jour choisi',
+    'routine.everyDay': 'Tous les jours',
+    'routine.run': 'Lancer la routine',
+    'routine.pickerEmpty': 'Pas encore de routine. Créez-en une dans l’onglet Routines.',
+    'routine.moveUp': 'Monter',
+    'routine.moveDown': 'Descendre',
     "routine.overlap": "« {name} » ({start}, {min} min avec la marge) chevauche « {other} » à {otherStart}. Choisissez une autre heure ou d’autres jours.",
     "routine.bookingNote": "Une routine réserve son temps dans votre planning (étapes + marge définie dans les paramètres). Rien d’autre ne peut être prévu en même temps.",
     "routine.meta": "{n} étapes · {min} min (réserve {booked})",
@@ -97,6 +109,12 @@ I18n.register({
     "player.routineDoneNotifyBody": "Vous avez terminé {name} !",
   },
   de: {
+    'routine.noDays': 'Keine Tage gewählt',
+    'routine.everyDay': 'Jeden Tag',
+    'routine.run': 'Routine starten',
+    'routine.pickerEmpty': 'Noch keine Routinen. Erstelle eine im Tab „Routinen“.',
+    'routine.moveUp': 'Nach oben',
+    'routine.moveDown': 'Nach unten',
     "routine.overlap": "„{name}“ ({start}, {min} Min mit Puffer) überschneidet sich mit „{other}“ um {otherStart}. Wähle eine andere Zeit oder andere Tage.",
     "routine.bookingNote": "Eine Routine reserviert ihre Zeit im Tagesplan (Schritte + Puffer aus den Einstellungen). Zur selben Zeit kann nichts anderes geplant werden.",
     "routine.meta": "{n} Schritte · {min} Min (reserviert {booked})",
@@ -144,6 +162,12 @@ I18n.register({
     "player.routineDoneNotifyBody": "Du hast {name} abgeschlossen!",
   },
   es: {
+    'routine.noDays': 'Sin días elegidos',
+    'routine.everyDay': 'Todos los días',
+    'routine.run': 'Iniciar rutina',
+    'routine.pickerEmpty': 'Aún no hay rutinas. Crea una en la pestaña Rutinas.',
+    'routine.moveUp': 'Subir',
+    'routine.moveDown': 'Bajar',
     "routine.overlap": "«{name}» ({start}, {min} min con margen) se solapa con «{other}» a las {otherStart}. Elige otra hora u otros días.",
     "routine.bookingNote": "Una rutina reserva su tiempo en tu plan del día (pasos + margen de los Ajustes). No se puede programar nada más a la vez.",
     "routine.meta": "{n} pasos · {min} min (reserva {booked})",

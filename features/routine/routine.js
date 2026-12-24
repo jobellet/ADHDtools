@@ -460,13 +460,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // --- Routine Management UI ---
 
-    const DAY_LABELS = { 0: 'Sun', 1: 'Mon', 2: 'Tue', 3: 'Wed', 4: 'Thu', 5: 'Fri', 6: 'Sat' };
+    // Short weekday name in the app language (0 = Sunday; 2023-01-01 was one).
+    function dayLabel(day) {
+        return new Date(2023, 0, 1 + day).toLocaleDateString(window.I18n?.getLang?.() || 'en', { weekday: 'short' });
+    }
 
     function formatDays(weekDays) {
-        if (!Array.isArray(weekDays) || weekDays.length === 0) return 'No days set';
-        if (weekDays.length === 7) return 'Every day';
+        if (!Array.isArray(weekDays) || weekDays.length === 0) return window.I18n.t('routine.noDays');
+        if (weekDays.length === 7) return window.I18n.t('routine.everyDay');
         const ordered = [1, 2, 3, 4, 5, 6, 0].filter(d => weekDays.includes(d));
-        return ordered.map(d => DAY_LABELS[d]).join(', ');
+        return ordered.map(dayLabel).join(', ');
     }
 
     function initSettingsUI() {
@@ -594,8 +597,8 @@ document.addEventListener('DOMContentLoaded', () => {
             const playBtn = document.createElement('button');
             playBtn.type = 'button';
             playBtn.className = 'routine-card-play';
-            playBtn.title = 'Run routine';
-            playBtn.setAttribute('aria-label', `Run ${routine.name || 'routine'}`);
+            playBtn.title = window.I18n.t('routine.run');
+            playBtn.setAttribute('aria-label', `${window.I18n.t('routine.run')} : ${routine.name || ''}`);
             playBtn.innerHTML = '<i class="fas fa-play"></i>';
             playBtn.addEventListener('click', () => {
                 closeRoutinePicker();
@@ -1277,7 +1280,7 @@ USER INSTRUCTION:
         if (routines.length === 0) {
             const empty = document.createElement('li');
             empty.className = 'routine-cards-empty';
-            empty.textContent = 'No routines yet. Create one in the Routines tab.';
+            empty.textContent = window.I18n.t('routine.pickerEmpty');
             routinePickerList.appendChild(empty);
         }
 
@@ -1968,8 +1971,8 @@ USER INSTRUCTION:
             const upBtn = document.createElement('button');
             upBtn.type = 'button';
             upBtn.className = 'routine-reschedule-arrow';
-            upBtn.title = 'Move up';
-            upBtn.setAttribute('aria-label', 'Move task up');
+            upBtn.title = window.I18n.t('routine.moveUp');
+            upBtn.setAttribute('aria-label', window.I18n.t('routine.moveUp'));
             upBtn.innerHTML = '<i class="fas fa-chevron-up"></i>';
             upBtn.addEventListener('click', () => {
                 const prev = li.previousElementSibling;
@@ -1979,8 +1982,8 @@ USER INSTRUCTION:
             const downBtn = document.createElement('button');
             downBtn.type = 'button';
             downBtn.className = 'routine-reschedule-arrow';
-            downBtn.title = 'Move down';
-            downBtn.setAttribute('aria-label', 'Move task down');
+            downBtn.title = window.I18n.t('routine.moveDown');
+            downBtn.setAttribute('aria-label', window.I18n.t('routine.moveDown'));
             downBtn.innerHTML = '<i class="fas fa-chevron-down"></i>';
             downBtn.addEventListener('click', () => {
                 const next = li.nextElementSibling;
