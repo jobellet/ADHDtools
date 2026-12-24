@@ -124,13 +124,13 @@ arrive after a classic script: listen to `schedulerReady`.
 | `switchTool` | `shell/app.js` | Open a screen by section id (turns auto-routing off) |
 | `AppCapabilities` | `shell/capabilities.js` | `get()`, `refresh()` |
 | `GoogleAuth` | `services/google-auth.js` | OAuth tokens for Google APIs |
-| `GoogleCalendarSync` | `services/google-calendar-sync.js` | Two-way Google Calendar event sync |
+| `GoogleCalendarSync` | `services/google-calendar-sync.js` | Two-way Google Calendar event sync: `isConnected()`, `syncNow({ interactive })`, `SCOPES`, create/update/delete event |
 | `DriveSync` | `services/drive-sync.js` | Google Drive backup/restore |
 | `CredentialsSync` | `services/credentials-sync.js` | One-click save/load of a `.adhdkeys` credentials file (optional passphrase) |
 | `CrossTool` | `services/cross-tool-interaction.js` | Send a task to another tool |
 | `RoutinePlayer` | `features/routine/routine.js` | `start(id)`, `show()`, `edit(id)`, `getState()`, `isRunning()` |
 | `DayPlanner` | `features/planner/day-planner.js` | `rerender()`, `scrollToCurrent()` |
-| `CalendarTool` | `features/calendar/calendar-tool.js` | `ingestExternalEvents(events)` |
+| `CalendarTool` | `features/calendar/calendar-tool.js` | `ingestExternalEvents(events, scope?)` (scope `{ source, from, to }` also removes events deleted at the source) |
 | `RewardSystem` | `features/rewards/reward-system.js` | Points and rewards |
 | `AssistantInbox` | `features/assistant/assistant-inbox.js` | `check()`: apply changes queued by the MCP server |
 | `QuickThoughts` | `features/thoughts/thoughts.js` | `getAllThoughts`, `addThought`, `deleteThought`, `syncToDrive`, `summarizeDay`, `restructureDay` |
@@ -154,7 +154,7 @@ After changing tasks, dispatch `dataChanged` on `EventBus` **and** `scheduleNeed
 | `adhd-calendar-events` | features/calendar | | `adhd-calendar-ics-url` | features/calendar |
 | `gcalClientId`, `gcal*` | services/google-* (`gcalWebClientId`, `gcalNativeClient*`: services/credentials-sync) | | `adhd-ai-settings` | core/ai-provider (never exported) |
 | `adhd-hub-data` | services/data-manager (legacy mirror) | | `adhd-storage-log` | services/timestamp-storage |
-| `adhd-assistant-applied` | features/assistant (ops applied, read by mcp/) | | | |
+| `adhd-assistant-applied` | features/assistant (ops applied, read by mcp/) | | `adhd-calendar-removed` | features/calendar (synced events deleted at the source) |
 Other keys belong to the feature that names them (`adhd-habits`, `adhd-rewards`, `adhd-breakdown-tasks`…).
 Changing the shape of stored data needs a migration that reads the old shape (users keep their data).
 

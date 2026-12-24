@@ -11,7 +11,9 @@ CI runs both on every PR. Both must pass after merging the latest `main`.
 | `native-alignment.test.js` | Web, desktop (`src-tauri/`), Android (`android/`) and iOS (`ios/`) stay aligned: same native commands, same bundled files (`scripts/web-assets.json`), same version |
 | `task-model.test.js`, `task-store.test.js` | Task fields, deadlines, delete/undo/tombstones, overdue |
 | `task-parser.test.js` | Offline natural-language parsing |
-| `sync-merge.test.js` | Backup merge levels, deleted tasks stay deleted |
+| `sync-merge.test.js` | Backup merge levels, deleted tasks stay deleted, calendar events deleted in Google stay deleted |
+| `calendar-sync.test.js` | `CalendarTool.ingestExternalEvents` with a scope: events deleted in Google leave the app (with task copies), other events stay; one occurrence of a repeating event never changes the others |
+| `drive-sync.test.js` | Automatic Drive backup: no upload when the newer backup could not be read or merged |
 | `urgency-helpers.test.js`, `duration-learning.test.js` | Urgency smoothing, learned durations |
 | `i18n.test.js` | Every `features/*/strings.js` key exists in en/fr/de/es with the same placeholders; every `data-i18n*` key in `index.html` exists in all four |
 | `application-shell.test.js` | `index.html` references existing scripts; key ids exist |
@@ -28,6 +30,7 @@ CI runs both on every PR. Both must pass after merging the latest `main`.
 | `now.test.js` | The app opens on the right screen: routine time → Now with timer; free time with work → next auto-placed task; nothing planned → planner. Never an all-day event as "now". |
 | `calendar.test.js` | Voice alerts are on by default; the one-time notice is a small bubble that never covers the tab bar, opens a translated card on tap, *Turn off* saves `false` and it never comes back; a stored `false` is kept. |
 | `assistant.test.js` | MCP server queues changes → the real app applies them (moved if the time got taken) → backs up → the server sees them done. Fake Drive via `routes`. |
+| `sync.test.js` | Sync button: hidden without Google, red when signed out (no request at load), tap → events deleted in Google leave the app and it turns green. Fake Google via `routes`. |
 | `planner.test.js` | The whole day is drawn at both sizes (timeline height = day × zoom, every item present, no NaN, no overlap, no sideways scroll, desktop fills the window); Ctrl+scroll zoom keeps blocks on their times; add-event form refuses a taken time and saves at the suggested one. |
 
 `sampleDay()` holds the tricky data that broke the app once: an all-day event and the task copies the

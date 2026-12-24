@@ -205,11 +205,16 @@ document.addEventListener('DOMContentLoaded', function () {
         return items;
     }
 
-    async function syncNow({ interactive, isAuto } = { interactive: true, isAuto: false }) {
+    // Events this app created a moment ago: a list fetched before that does not have them yet,
+    // which does not mean they were deleted in Google.
+    const JUST_CREATED_MS = 2 * 60000;
+    const justCreated = new Set();
+
+    async function syncNow({ interactive, isAuto, skipDrive, rethrow } = { interactive: true, isAuto: false }) {
         try {
             if (!isAuto) setStatus('Syncing…');
             const token = await window.GoogleAuth.getAccessToken(SCOPES, { interactive });
-            if (!token) { refreshUIState(); return; } // silent mode, no session
+            if (!token) { refreshUIState(); return false; } // silent mode, no session
 
             // Offer the list of calendars (best effort — primary works regardless)
             try {
@@ -225,14 +230,17 @@ document.addEventListener('DOMContentLoaded', function () {
             const timeMin = new Date(Date.now() - pastDays * 86400000).toISOString();
             const timeMax = new Date(Date.now() + futureDays * 86400000).toISOString();
 
-            let total = 0;
-            for (const calId of getSelectedCalendarIds()) {
+            // Fetch every calendar first, then hand the whole list over at once: events of the
+            // range that Google no longer returns were deleted there and leave the app too.
+            const mapped = [];
+            const calendarIds = getSelectedCalendarIds();
+            for (const calId of calendarIds) {
                 const items = await fetchEventsForCalendar(token, calId, timeMin, timeMax);
-                const mapped = items
+                items
                     .filter(ev => ev.status !== 'cancelled' && (ev.start?.dateTime || ev.start?.date))
-                    .map(ev => {
+                    .forEach(ev => {
                         const priv = ev.extendedProperties?.private || {};
-                        return {
+                        mapped.push({
                             uid: ev.iCalUID || ev.id,
                             gcalEventId: ev.id,
                             gcalCalendarId: calId,
@@ -246,17 +254,22 @@ document.addEventListener('DOMContentLoaded', function () {
                             isActionable: false,
                             points: 0,
                             type: 'event',
+                            source: 'gcal',
+                            ...(ev.updated ? { updatedAt: ev.updated } : {}),
                             ...(priv.adhdRoutineId ? {
                                 routineId: priv.adhdRoutineId,
                                 routineStepId: priv.adhdRoutineStepId || '',
                                 routineDate: priv.adhdRoutineDate || '',
                                 source: 'routine-event',
                             } : {}),
-                        };
+                        });
                     });
-                if (window.CalendarTool?.ingestExternalEvents) {
-                    total += window.CalendarTool.ingestExternalEvents(mapped);
-                }
+            }
+            let total = 0;
+            if (window.CalendarTool?.ingestExternalEvents) {
+                total = window.CalendarTool.ingestExternalEvents(mapped, {
+                    source: 'gcal', from: timeMin, to: timeMax, calendars: calendarIds, keep: [...justCreated],
+                });
             }
 
             localStorage.setItem(CONNECTED_FLAG_KEY, 'true');
@@ -265,12 +278,15 @@ document.addEventListener('DOMContentLoaded', function () {
             refreshUIState();
             if (!isAuto) setStatus(`Synced ${total} events (${pastDays} days back, ${futureDays} ahead) at ${new Date().toLocaleTimeString()}.`);
 
-            // Ensure auto-sync is started if newly connected
-            if (interactive && !autoSyncIntervalId) startAutoSync();
-            if (interactive) window.DriveSync?.maybeAutoPull?.().then(() => window.DriveSync?.maybeAutoBackup?.());
+            // Ensure auto-sync is started (newly connected, or signed in again from the sync button)
+            if (!autoSyncIntervalId) startAutoSync();
+            if (interactive && !skipDrive) window.DriveSync?.maybeAutoPull?.().then(() => window.DriveSync?.maybeAutoBackup?.());
+            return true;
         } catch (err) {
             console.error('Google Calendar sync failed:', err);
             setStatus('Sync failed: ' + err.message, true);
+            if (rethrow) throw err;
+            return false;
         }
     }
 
@@ -398,8 +414,13 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     window.GoogleCalendarSync = {
+        SCOPES,
         isConnected() {
             return localStorage.getItem(CONNECTED_FLAG_KEY) === 'true';
+        },
+        // Google Calendar part of the sync button (features/sync).
+        syncNow({ interactive = false } = {}) {
+            return syncNow({ interactive, isAuto: true, skipDrive: true, rethrow: true });
         },
         hasActiveSession() {
             return Boolean(window.GoogleAuth?.hasSession?.(SCOPES));
@@ -422,6 +443,8 @@ document.addEventListener('DOMContentLoaded', function () {
             });
             if (!resp.ok) throw new Error(`Google Calendar create ${resp.status}`);
             const data = await resp.json();
+            justCreated.add(data.id);
+            setTimeout(() => justCreated.delete(data.id), JUST_CREATED_MS);
             return { ok: true, gcalEventId: data.id, uid: data.iCalUID || data.id, gcalCalendarId: 'primary' };
         },
         async updateEvent(ev, { interactive = false } = {}) {

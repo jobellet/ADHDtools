@@ -27,6 +27,7 @@ reaching into another feature's DOM.
 | [thoughts](thoughts/AGENTS.md) | `thoughts` | `thoughts.js`, `thoughts.css`, `strings.js` | core flow |
 | [alarms](alarms/AGENTS.md) | — (control in the event form, routine editor and Settings) | `alarm-picker.js`, `alarm-settings.js` | core |
 | [assistant](assistant/AGENTS.md) | — (no screen: applies AI assistant changes, see `mcp/`) | `assistant-inbox.js` | core |
+| [sync](sync/AGENTS.md) | — (no screen: sync button in the top bar `#sync-status-btn`) | `sync-button.js`, `sync.css`, `strings.js` | core |
 
 "Legacy UI" = works, still partly English, styled by `styles/base.css`. When you touch one, move its
 new strings to `strings.js` and new CSS to its own `.css` file.

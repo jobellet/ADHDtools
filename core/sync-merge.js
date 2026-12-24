@@ -10,6 +10,10 @@ export const STORAGE_LOG_KEY = 'adhd-storage-log';
 // Deleted task ids ({ id, deletedAt }), written by TaskStore.deleteTasks.
 export const DELETED_TASKS_KEY = 'adhd-deleted-tasks';
 const TASK_KEYS = new Set(['adhd-unified-tasks', 'adhd-calendar-events']);
+// Synced calendar events deleted at their source ({ id: calendarInstanceId, deletedAt }),
+// written by features/calendar when Google no longer returns them.
+export const REMOVED_EVENTS_KEY = 'adhd-calendar-removed';
+const CALENDAR_EVENTS_KEY = 'adhd-calendar-events';
 // Device-local keys that must never overwrite another device's local watermarks or identity.
 const DEVICE_LOCAL_KEYS = new Set([
   'adhd-device-id',
@@ -51,16 +55,21 @@ function parseObject(value) {
 // A task or calendar event deleted on either device stays deleted after the merge.
 function isDeleted(item, deletedIds) {
   if (!item || typeof item !== 'object') return false;
+  // One occurrence of a repeating Google event (id "…_20261109T090000Z") shares its uid with the
+  // whole series: deleting one must not delete the others.
+  const inSeries = /_\d{8}(T\d{6}Z)?$/.test(item.gcalEventId || '');
+  const uid = inSeries ? null : item.uid;
+  const calendarUid = inSeries ? null : item.calendarUid;
   return [
     item.id,
     item.hash,
-    item.uid,
-    item.calendarUid,
+    uid,
+    calendarUid,
     item.calendarInstanceId,
     item.gcalEventId,
     item.calendarInstanceId ? `cal:${item.calendarInstanceId}` : null,
-    item.calendarUid ? `cal:${item.calendarUid}` : null,
-    item.uid ? `cal:${item.uid}` : null,
+    calendarUid ? `cal:${calendarUid}` : null,
+    uid ? `cal:${uid}` : null,
     item.id ? `cal:${item.id}` : null,
     item.gcalEventId ? `cal:${item.gcalEventId}` : null,
     item.routineId && item.routineStepId && item.routineDate ? `rstep:${item.routineId}:${item.routineStepId}:${item.routineDate}` : null,
@@ -69,6 +78,14 @@ function isDeleted(item, deletedIds) {
 
 function isRoutineDeleted(routine, deletedIds) {
   return Boolean(routine && routine.id && deletedIds.has(`routine:${routine.id}`));
+}
+
+// A calendar event removed at its source stays removed, unless the source changed it again later
+// (an event put back in Google gets a newer updatedAt than the removal).
+function isRemovedEvent(item, removedAt) {
+  if (!item || typeof item !== 'object' || !item.calendarInstanceId) return false;
+  const at = removedAt.get(item.calendarInstanceId);
+  return at !== undefined && itemTimestamp(item) <= at;
 }
 
 function stableStringify(value) {
@@ -428,6 +445,14 @@ export function mergeBackup(imported, existingRaw, context = {}) {
     ...parseList(existingRaw[DELETED_TASKS_KEY]),
     ...parseList(imported[DELETED_TASKS_KEY]),
   ].map(x => x?.id).filter(Boolean));
+  const removedEventsAt = new Map();
+  [
+    ...parseList(existingRaw[REMOVED_EVENTS_KEY]),
+    ...parseList(imported[REMOVED_EVENTS_KEY]),
+  ].forEach(t => {
+    if (!t?.id) return;
+    removedEventsAt.set(t.id, Math.max(removedEventsAt.get(t.id) ?? 0, parseTs(t.deletedAt)));
+  });
 
   Object.keys(imported).forEach(key => {
     if (key === 'metadata' || DEVICE_LOCAL_KEYS.has(key)) return;
@@ -454,6 +479,9 @@ export function mergeBackup(imported, existingRaw, context = {}) {
     } else if (key === ROUTINE_KEY && Array.isArray(importedVal)) {
       importedVal = importedVal.filter(item => !isRoutineDeleted(item, deletedIds));
     }
+    if (key === CALENDAR_EVENTS_KEY && Array.isArray(importedVal)) {
+      importedVal = importedVal.filter(item => !isRemovedEvent(item, removedEventsAt));
+    }
 
     if (existingStr === undefined || existingStr === null || existingStr === '') {
       result.updates[key] = importedVal;
@@ -478,6 +506,12 @@ export function mergeBackup(imported, existingRaw, context = {}) {
       } else if (key === ROUTINE_KEY) {
         const before = merged.merged.length;
         merged.merged = merged.merged.filter(item => !isRoutineDeleted(item, deletedIds));
+        if (merged.merged.length !== before) merged.updated += 1;
+      }
+      if (key === CALENDAR_EVENTS_KEY) {
+        // Events removed at the source on the other device are removed here too.
+        const before = merged.merged.length;
+        merged.merged = merged.merged.filter(item => !isRemovedEvent(item, removedEventsAt));
         if (merged.merged.length !== before) merged.updated += 1;
       }
       result.updates[key] = merged.merged;

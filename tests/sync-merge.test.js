@@ -305,3 +305,53 @@ describe('mergeBackup — continuous full-state sync (breakdowns, routines, acti
     assert.strictEqual(updates['adhd-calendar-events'][0].gcalEventId, 'gcal-ev-999');
   });
 });
+
+describe('mergeBackup — calendar events deleted in Google stay deleted', () => {
+  const event = (uid, start, extra = {}) => ({
+    id: `${uid}:${start}`, uid, calendarUid: uid, calendarInstanceId: `${uid}:${start}`,
+    instanceStart: start, title: uid, start, end: start.replace('T09', 'T10'), source: 'gcal', ...extra,
+  });
+  const gone = event('gone@google.com', '2026-11-04T09:00:00', { updatedAt: iso('2026-11-01T08:00:00Z') });
+  const kept = event('kept@google.com', '2026-11-04T09:00:00');
+  const tombstone = { id: gone.calendarInstanceId, deletedAt: iso('2026-11-04T07:00:00Z') };
+
+  test('the other device\'s backup does not bring a removed event back', () => {
+    const imported = { metadata: {}, 'adhd-calendar-events': [gone, kept] };
+    const existingRaw = {
+      'adhd-calendar-events': JSON.stringify([kept]),
+      'adhd-calendar-removed': JSON.stringify([tombstone]),
+    };
+    const { updates } = mergeBackup(imported, existingRaw);
+    assert.deepStrictEqual(updates['adhd-calendar-events'].map(e => e.uid), ['kept@google.com']);
+  });
+
+  test('an event removed on the other device leaves this one too', () => {
+    const imported = { metadata: {}, 'adhd-calendar-events': [kept], 'adhd-calendar-removed': [tombstone] };
+    const existingRaw = { 'adhd-calendar-events': JSON.stringify([gone, kept]) };
+    const { updates } = mergeBackup(imported, existingRaw);
+    assert.deepStrictEqual(updates['adhd-calendar-events'].map(e => e.uid), ['kept@google.com']);
+    assert.deepStrictEqual(updates['adhd-calendar-removed'], [tombstone]);
+  });
+
+  test('an event put back in Google after the removal (newer updatedAt) is kept', () => {
+    const back = { ...gone, updatedAt: iso('2026-11-04T08:00:00Z') };
+    const imported = { metadata: {}, 'adhd-calendar-events': [back, kept] };
+    const existingRaw = {
+      'adhd-calendar-events': JSON.stringify([kept]),
+      'adhd-calendar-removed': JSON.stringify([tombstone]),
+    };
+    const { updates } = mergeBackup(imported, existingRaw);
+    assert.deepStrictEqual(updates['adhd-calendar-events'].map(e => e.uid).sort(), ['gone@google.com', 'kept@google.com']);
+  });
+
+  test('one occurrence of a repeating event deleted on a device keeps the others', () => {
+    const week = day => event('week@google.com', `2026-11-${day}T09:00:00`, { gcalEventId: `week_202611${day}T080000Z` });
+    const imported = {
+      metadata: {},
+      'adhd-calendar-events': [week('02'), week('09'), week('16')],
+      'adhd-deleted-tasks': [{ id: 'week_20261109T080000Z', deletedAt: iso('2026-11-01T08:00:00Z') }, { id: 'week@google.com', deletedAt: iso('2026-11-01T08:00:00Z') }],
+    };
+    const { updates } = mergeBackup(imported, { 'adhd-calendar-events': JSON.stringify([week('02')]) });
+    assert.deepStrictEqual(updates['adhd-calendar-events'].map(e => e.start.slice(8, 10)).sort(), ['02', '16']);
+  });
+});

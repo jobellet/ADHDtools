@@ -6,6 +6,9 @@
   const ICS_URL_KEY = 'adhd-calendar-ics-url';
   const VOICE_ENABLED_KEY = 'adhd-calendar-voice-enabled';
   const VOICE_EARLY_KEY = 'adhd-calendar-voice-early';
+  // Ids of synced events deleted at their source ({ id: calendarInstanceId, deletedAt }).
+  const REMOVED_KEY = 'adhd-calendar-removed';
+  const REMOVED_KEEP_MS = 90 * 24 * 60 * 60 * 1000;
   let currentView = 'day';
   let referenceDate = new Date();
   let events = [];
@@ -36,9 +39,9 @@
   function readDeletedIds() {
     try {
       const list = JSON.parse(localStorage.getItem(DELETED_TASKS_KEY)) || [];
-      return new Set(list.map(x => x && x.id).filter(Boolean));
+      return new Map(list.filter(x => x && x.id).map(x => [x.id, Date.parse(x.deletedAt) || Infinity]));
     } catch {
-      return new Set();
+      return new Map();
     }
   }
 
@@ -73,21 +76,22 @@
     return window.TaskModel?.DEFAULT_USER ? `task-${calendarHashBase64(hashSeed)}` : `task-${hashSeed}`;
   }
 
+  // Ids that name this event and no other. Each occurrence of a repeating Google event has its own
+  // Google id ("…_20261109T090000Z") but shares its uid with the whole series: there the uid must
+  // not be used, or changing one occurrence would change them all.
+  function ownIds(ev) {
+    const inSeries = /_\d{8}(T\d{6}Z)?$/.test(ev.gcalEventId || '');
+    return [ev.calendarInstanceId, ...(inSeries ? [] : [ev.calendarUid, ev.uid]), ev.gcalEventId, ev.id].filter(Boolean);
+  }
+
   function eventIdentityTokens(ev) {
     if (!ev) return [];
+    const ids = ownIds(ev);
     const tokens = [
-      ev.id,
-      ev.uid,
-      ev.calendarUid,
-      ev.calendarInstanceId,
-      ev.gcalEventId,
+      ...ids,
       ev.hash,
       ev.calendarEventHash,
-      ev.calendarInstanceId ? `cal:${ev.calendarInstanceId}` : null,
-      ev.calendarUid ? `cal:${ev.calendarUid}` : null,
-      ev.uid ? `cal:${ev.uid}` : null,
-      ev.id ? `cal:${ev.id}` : null,
-      ev.gcalEventId ? `cal:${ev.gcalEventId}` : null,
+      ...ids.map(id => `cal:${id}`),
       (ev.routineId && ev.routineStepId && ev.routineDate) ? `rstep:${ev.routineId}:${ev.routineStepId}:${ev.routineDate}` : null,
       computeCalendarTaskHash(ev),
       ev.instanceStart && ev.instanceStart !== ev.start ? computeCalendarTaskHash(ev, ev.instanceStart, ev.instanceEnd || ev.end) : null,
@@ -95,9 +99,15 @@
     return [...new Set(tokens.filter(Boolean))];
   }
 
-  function isEventDeleted(ev, deletedSet = readDeletedIds()) {
-    if (!ev || !deletedSet.size) return false;
-    return eventIdentityTokens(ev).some(tok => deletedSet.has(tok));
+  function isEventDeleted(ev, deletedIds = readDeletedIds()) {
+    if (!ev || !deletedIds.size) return false;
+    return eventIdentityTokens(ev).some(tok => deletedIds.has(tok) && !isOldCopyTombstone(tok, ev, deletedIds));
+  }
+
+  // The hash of a task copy is only title + time. When the event was changed at its source after
+  // that copy was deleted (put back in Google, or moved away and back), it is alive again.
+  function isOldCopyTombstone(tok, ev, deletedIds) {
+    return String(tok).startsWith('task-') && deletedIds.get(tok) < Date.parse(ev.updatedAt || '');
   }
 
   function getConfig() {
@@ -707,7 +717,7 @@
     existing.forEach(ev => {
       merged.set(getKey(ev), ev);
       const rstep = (ev.routineId && ev.routineStepId && ev.routineDate) ? `rstep:${ev.routineId}:${ev.routineStepId}:${ev.routineDate}` : null;
-      [ev.calendarInstanceId, ev.calendarUid, ev.uid, ev.gcalEventId, rstep, ev.id].filter(Boolean).forEach(identity => {
+      [...ownIds(ev), rstep].filter(Boolean).forEach(identity => {
         if (!byIdentity.has(identity) || ev.localOverride) byIdentity.set(identity, ev);
       });
     });
@@ -726,7 +736,7 @@
       // A locally moved/edited event (localOverride) is the same event as the
       // incoming one (same calendar identity): the sync must not bring the
       // original time back as a duplicate.
-      const mine = [ev.calendarInstanceId, ev.calendarUid, ev.uid, ev.gcalEventId, rstep, ev.id]
+      const mine = [...ownIds(ev), rstep]
         .filter(Boolean)
         .map(id => byIdentity.get(id))
         .find(Boolean);
@@ -995,11 +1005,11 @@
           instanceStart: ev.start || ev.instanceStart,
         })).filter(ev => !isEventDeleted(ev, deleted));
         const overriddenIdentities = new Set(
-          events.filter(ev => ev.localOverride).flatMap(ev => [ev.calendarInstanceId, ev.calendarUid, ev.uid, ev.id]).filter(Boolean)
+          events.filter(ev => ev.localOverride).flatMap(ownIds)
         );
         events = removeDuplicateEvents(mergeEventsPreserveOverrides(events, normalized));
         saveEvents(events);
-        convertEventsToTasks(normalized.filter(ev => ![ev.calendarInstanceId, ev.calendarUid, ev.uid, ev.id].some(id => id && overriddenIdentities.has(id))));
+        convertEventsToTasks(normalized.filter(ev => !ownIds(ev).some(id => overriddenIdentities.has(id))));
         render();
         alert(`Imported ${parsed.length} events.`);
       } catch (err) {
@@ -1037,11 +1047,11 @@
           instanceStart: ev.start || ev.instanceStart,
         })).filter(ev => !isEventDeleted(ev, deleted));
         const overriddenIdentities = new Set(
-          events.filter(ev => ev.localOverride).flatMap(ev => [ev.calendarInstanceId, ev.calendarUid, ev.uid, ev.id]).filter(Boolean)
+          events.filter(ev => ev.localOverride).flatMap(ownIds)
         );
         events = removeDuplicateEvents(mergeEventsPreserveOverrides(events, normalized));
         saveEvents(events);
-        convertEventsToTasks(normalized.filter(ev => ![ev.calendarInstanceId, ev.calendarUid, ev.uid, ev.id].some(id => id && overriddenIdentities.has(id))));
+        convertEventsToTasks(normalized.filter(ev => !ownIds(ev).some(id => overriddenIdentities.has(id))));
         render();
         return;
       } catch (err) {
@@ -1056,13 +1066,95 @@
     if (urlInput) urlInput.value = '';
   }
 
+  function parseLocal(stamp) {
+    if (!stamp) return null;
+    const d = new Date(stamp.length === 10 ? `${stamp}T00:00:00` : stamp);
+    return isNaN(d) ? null : d;
+  }
+
+  function loadRemoved() {
+    try {
+      const list = JSON.parse(localStorage.getItem(REMOVED_KEY));
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function copyHashesOf(ev) {
+    return [
+      computeCalendarTaskHash(ev),
+      ev.instanceStart && ev.instanceStart !== ev.start ? computeCalendarTaskHash(ev, ev.instanceStart, ev.instanceEnd || ev.end) : null,
+    ].filter(Boolean);
+  }
+
+  function deleteCopies(hashes) {
+    const copies = hashes.filter(hash => window.TaskStore?.getTaskByHash?.(hash));
+    if (!copies.length) return;
+    window.TaskStore.deleteTasks(copies);
+    window.EventBus?.dispatchEvent(new Event('dataChanged'));
+    window.dispatchEvent(new Event('scheduleNeedsRefresh'));
+  }
+
+  // Events that came from `scope.source` (e.g. Google), start inside the synced range and are
+  // no longer in the fresh list were deleted at the source: drop them, their task copies, and
+  // remember their ids so a Drive backup from another device does not bring them back.
+  // Events saved before `source` existed count as Google ones when their uid is a Google uid.
+  // Events made in this app and sent to Google count too, if their calendar was fetched
+  // (`scope.calendars`) and they were not sent a moment ago (`scope.keep`).
+  function pruneRemovedEvents(incoming, scope) {
+    const from = scope.from ? new Date(scope.from) : null;
+    const to = scope.to ? new Date(scope.to) : null;
+    if (!from || !to || isNaN(from) || isNaN(to)) return 0;
+    const byId = new Map(incoming.flatMap(ev => [[ev.calendarInstanceId, ev], [ev.gcalEventId, ev]]).filter(([id]) => id));
+    const keep = new Set(scope.keep || []);
+    const owned = ev => !keep.has(ev.gcalEventId) && (ev.source === scope.source
+      || (!ev.source && scope.source === 'gcal' && /@google\.com$/.test(ev.calendarUid || ''))
+      || (ev.gcalEventId && (scope.calendars || []).includes(ev.gcalCalendarId || 'primary')));
+    // A moved event may be outside the range at its new time: it must be inside with both.
+    const inRange = ev => [ev.instanceStart || ev.start, ev.start || ev.instanceStart].map(parseLocal)
+      .every(start => start && start >= from && start < to);
+    const removed = [];
+    const oldCopies = [];
+    events.forEach(ev => {
+      if (!owned(ev)) return;
+      const fresh = byId.get(ev.gcalEventId) || byId.get(ev.calendarInstanceId);
+      if (!fresh) {
+        if (inRange(ev)) removed.push(ev);
+      } else if (!ev.localOverride) {
+        // Moved or renamed at the source: the copy with the old title or time goes away.
+        const now = copyHashesOf(fresh);
+        oldCopies.push(...copyHashesOf(ev).filter(hash => !now.includes(hash)));
+      }
+    });
+    deleteCopies(oldCopies);
+    if (!removed.length) return 0;
+    const gone = new Set(removed);
+    events = events.filter(ev => !gone.has(ev));
+
+    const now = Date.now();
+    const deletedAt = new Date(now).toISOString();
+    const tombstones = loadRemoved()
+      .filter(t => t && t.id && now - (Date.parse(t.deletedAt) || 0) < REMOVED_KEEP_MS);
+    const known = new Set(tombstones.map(t => t.id));
+    removed.forEach(ev => {
+      if (ev.calendarInstanceId && !known.has(ev.calendarInstanceId)) {
+        tombstones.push({ id: ev.calendarInstanceId, deletedAt });
+      }
+    });
+    localStorage.setItem(REMOVED_KEY, JSON.stringify(tombstones));
+
+    // A routine step deleted in Google for one day is not created again for that day.
+    recordDeletedIds(removed.filter(ev => ev.routineId && ev.routineStepId && ev.routineDate)
+      .map(ev => `rstep:${ev.routineId}:${ev.routineStepId}:${ev.routineDate}`));
+    deleteCopies(removed.flatMap(copyHashesOf));
+    return removed.length;
+  }
+
   function convertEventsToTasks(importedEvents) {
     if (!window.TaskStore?.upsertTaskByHash) return;
     // Copies the user deleted stay deleted, even when sync brings the event again.
-    let deleted = new Set();
-    try {
-      deleted = new Set((JSON.parse(localStorage.getItem('adhd-deleted-tasks')) || []).map(x => x.id));
-    } catch { /* no tombstones */ }
+    const deleted = readDeletedIds();
     const cfg = window.ConfigManager?.getConfig?.() || {};
     const fixedTag = cfg.fixedTag || '[FIX]';
     const flexibleTag = cfg.flexibleTag || '[FLEX]';
@@ -1102,7 +1194,7 @@
         type: ev.type || 'event',
         isAllDay
       };
-      if (deleted.has(hash)) return;
+      if (deleted.has(hash) && !isOldCopyTombstone(hash, ev, deleted)) return;
       const existing = window.TaskStore.getTaskByHash?.(hash);
       if (existing
         && existing.name === task.name
@@ -1152,15 +1244,19 @@
     findEventByHash,
     postponeEvent,
     markEventPassive,
-    ingestExternalEvents(rawEvents) {
-      if (!Array.isArray(rawEvents) || rawEvents.length === 0) return 0;
+    // scope { source, from, to } (optional): rawEvents is the full list from that source for
+    // that time range, so events of that source missing from it are removed (deleted there).
+    ingestExternalEvents(rawEvents, scope) {
+      if (!Array.isArray(rawEvents)) return 0;
+      if (rawEvents.length === 0 && !scope) return 0;
       if (!events.length) events = loadEvents();
       const prevJson = JSON.stringify(events);
-      const deleted = readDeletedIds();
       const allNormalized = rawEvents.map(ev => normalizeEvent({ ...ev }));
+      if (scope?.source) pruneRemovedEvents(allNormalized, scope);
+      const deleted = readDeletedIds();
       const normalized = allNormalized.filter(ev => !isEventDeleted(ev, deleted));
       const overridden = new Set(
-        events.filter(ev => ev.localOverride).flatMap(ev => [ev.calendarInstanceId, ev.calendarUid, ev.uid, ev.gcalEventId, ev.id]).filter(Boolean)
+        events.filter(ev => ev.localOverride).flatMap(ownIds)
       );
       events = removeDuplicateEvents(mergeEventsPreserveOverrides(events, normalized));
       if (JSON.stringify(events) !== prevJson) {
@@ -1168,7 +1264,7 @@
       }
       // Only events that survived the merge get a TaskStore copy, so a locally
       // moved or deleted event does not come back as a copy at its original time.
-      convertEventsToTasks(normalized.filter(ev => ![ev.calendarInstanceId, ev.calendarUid, ev.uid, ev.gcalEventId, ev.id].some(id => id && overridden.has(id))));
+      convertEventsToTasks(normalized.filter(ev => !ownIds(ev).some(id => overridden.has(id))));
       render();
       return allNormalized.length;
     },
