@@ -1,6 +1,7 @@
 import TaskStore from './task-store.js';
 import { computeUrgencyFromDeadline, isPassiveOrAllDay } from './task-model.js';
 import UrgencyHelpers from './urgency-helpers.js';
+import { hasMaterializedRoutineForDate } from './routine-events.js';
 
 const DEFAULT_CONFIG = {
   dayStart: '07:00',
@@ -113,9 +114,12 @@ function taskMatchesDate(task, dateStr) {
 export function getRoutineBlocks(dateStr, config = {}, { includeDone = false } = {}) {
   const cfg = { ...DEFAULT_CONFIG, ...config };
   const weekday = dateFromString(dateStr).getDay();
+  const calendarEvents = Array.isArray(cfg.calendarEvents) ? cfg.calendarEvents : readJSON('adhd-calendar-events', []);
+  const deleted = readJSON('adhd-deleted-tasks', []);
   return loadRoutines(cfg)
     .filter(r => Array.isArray(r.weekDays) && r.weekDays.map(Number).includes(weekday))
     .filter(r => includeDone || !routineDoneOn(r.id, dateStr, cfg))
+    .filter(r => cfg.includeCalendarInSchedule === false || !hasMaterializedRoutineForDate(r.id, dateStr, calendarEvents, deleted))
     .map(routine => {
       const startMinutes = parseTimeToMinutes(routine.startTime, null);
       const duration = routineBookedMinutes(routine, cfg.routineBufferPercent);
@@ -128,6 +132,7 @@ export function getRoutineBlocks(dateStr, config = {}, { includeDone = false } =
           isFixed: true,
           source: 'routine',
           routineId: routine.id,
+          alarm: routine.alarm || null,
           showTasksInDayView: routine.showTasksInDayView !== false,
           steps: (routine.tasks || []).map(step => ({ name: step.name, duration: parseInt(step.duration, 10) || 0 })),
           stepsMinutes: routineStepsMinutes(routine),
@@ -147,11 +152,14 @@ function loadCalendarBlocks(todayStr, config) {
     let events;
     if (Array.isArray(config?.calendarEvents)) events = config.calendarEvents;
     else events = JSON.parse((typeof localStorage !== "undefined" ? localStorage.getItem.bind(localStorage) : () => null)('adhd-calendar-events')) || [];
+    const deleted = new Set((readJSON('adhd-deleted-tasks', []) || []).map(x => x?.id).filter(Boolean));
     const fixedTag = config?.fixedTag || '[FIX]';
+    const routines = events.some(ev => ev?.routineId) ? loadRoutines(config) : [];
     return events
       // "Not a task" events keep their calendar entry but free their time:
       // tasks can run during them and Now shows the task, not the event.
-      .filter(ev => ev.start && ev.start.startsWith(todayStr) && !ev.notATask)
+      .filter(ev => ev && ev.start && ev.start.startsWith(todayStr) && !ev.notATask)
+      .filter(ev => ![ev.id, ev.uid, ev.calendarUid, ev.calendarInstanceId, ev.gcalEventId, ev.calendarInstanceId ? `cal:${ev.calendarInstanceId}` : null, ev.calendarUid ? `cal:${ev.calendarUid}` : null, ev.uid ? `cal:${ev.uid}` : null, ev.id ? `cal:${ev.id}` : null, ev.gcalEventId ? `cal:${ev.gcalEventId}` : null, (ev.routineId && ev.routineStepId && ev.routineDate) ? `rstep:${ev.routineId}:${ev.routineStepId}:${ev.routineDate}` : null].some(id => id && deleted.has(id)))
       .map(ev => {
         const startMinutes = deriveStartMinutes({ startTime: ev.start.slice(11, 16) });
         const endMinutes = ev.end ? deriveStartMinutes({ startTime: ev.end.slice(11, 16) }) : null;
@@ -163,12 +171,18 @@ function loadCalendarBlocks(todayStr, config) {
             name,
             text: name,
             isFixed,
+            isCalendarEvent: true,
             source: 'calendar',
             hash: ev.calendarInstanceId || ev.id || `cal-${ev.start}`,
             location: ev.location || '',
             startTime: ev.start?.slice(11, 16) || null,
             durationMinutes: duration,
             deadline: ev.end || null,
+            alarm: ev.alarm || null,
+            ...(ev.routineId ? {
+              routineId: ev.routineId, routineStepId: ev.routineStepId, routineDate: ev.routineDate, routineName: ev.routineName,
+              routineAlarm: routines.find(r => String(r?.id) === String(ev.routineId))?.alarm || null,
+            } : {}),
           },
           startMinutes: startMinutes ?? 0,
           endMinutes: (startMinutes ?? 0) + duration,
@@ -345,6 +359,12 @@ function taskDurationForBusy(task) {
   return getDurationMinutes(task);
 }
 
+// The fields core/alarms.js needs to know when a block rings.
+function alarmInfo(task) {
+  const { source, isCalendarEvent, isEvent, isFixed, autoPinned, routineId, routineStepId, routineDate, routineName, routineAlarm, alarm } = task;
+  return { source, isCalendarEvent, isEvent, isFixed, autoPinned, routineId, routineStepId, routineDate, routineName, routineAlarm, alarm: alarm || null };
+}
+
 // Everything that already holds time on `dateStr`: routines (with buffer),
 // fixed calendar events and tasks pinned to a time.
 export function getBusyBlocks(dateStr, overrides = {}) {
@@ -353,12 +373,14 @@ export function getBusyBlocks(dateStr, overrides = {}) {
   getRoutineBlocks(dateStr, cfg).forEach(slot => blocks.push({
     kind: 'routine', id: slot.task.routineId, name: slot.task.name,
     location: slot.task.location || '',
+    alarmInfo: alarmInfo(slot.task),
     start: slot.startMinutes, end: slot.endMinutes,
   }));
   if (cfg.includeCalendarInSchedule !== false) {
     loadCalendarBlocks(dateStr, cfg).forEach(slot => blocks.push({
       kind: 'event', id: slot.task.hash, name: slot.task.name,
       location: slot.task.location || '',
+      alarmInfo: alarmInfo(slot.task),
       start: slot.startMinutes, end: slot.endMinutes,
     }));
   }
@@ -368,7 +390,7 @@ export function getBusyBlocks(dateStr, overrides = {}) {
     .forEach(t => {
       const start = parseTimeToMinutes(t.plannerDate.slice(11, 16), null);
       if (!Number.isFinite(start)) return;
-      blocks.push({ kind: 'task', id: t.hash || t.id, name: t.name || t.text || 'Task', location: t.location || '', start, end: start + taskDurationForBusy(t) });
+      blocks.push({ kind: 'task', id: t.hash || t.id, name: t.name || t.text || 'Task', location: t.location || '', alarmInfo: alarmInfo(t), start, end: start + taskDurationForBusy(t) });
     });
   return blocks.sort((a, b) => a.start - b.start);
 }

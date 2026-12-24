@@ -11,11 +11,11 @@ Ein Tagesplaner für Menschen mit ADHS, der **immer nur eine Sache** zeigt. Er l
 
 ### 🚀 Loslegen (Wähle deine Plattform)
 
-| 🌐 Web-App (Sofort) | 🪟 Windows Desktop | 🍎 macOS Desktop | 📱 Android Handy |
-| :---: | :---: | :---: | :---: |
-| [**▶ App öffnen**](https://jobellet.github.io/ADHDtools/) | [**⬇ Download (.exe)**](https://github.com/jobellet/ADHDtools/releases/latest/download/ADHD-Tools-Setup.exe) | [**⬇ Download (.dmg)**](https://github.com/jobellet/ADHDtools/releases/latest/download/ADHD-Tools.dmg) | [**⬇ Download (.apk)**](https://github.com/jobellet/ADHDtools/releases/latest/download/ADHD-Tools.apk) |
-| *Keine Installation nötig* | *System-Tray & Benachrichtigungen* | *Menüleiste & Wecker* | *Klingelt auch bei gesperrtem Bildschirm* |
-| Anklicken und planen | Setup ausführen | In Programme ziehen | Antippen und installieren |
+| 🌐 Web-App (Sofort) | 🪟 Windows Desktop | 🍎 macOS Desktop | 📱 Android Handy  📱 iPhone / iPad |
+| :---: | :---: | :---: | :---:  :---: |
+| [**▶ App öffnen**](https://jobellet.github.io/ADHDtools/) | [**⬇ Download (.exe)**](https://github.com/jobellet/ADHDtools/releases/latest/download/ADHD-Tools-Setup.exe) | [**⬇ Download (.dmg)**](https://github.com/jobellet/ADHDtools/releases/latest/download/ADHD-Tools.dmg) | [**⬇ Download (.apk)**](https://github.com/jobellet/ADHDtools/releases/latest/download/ADHD-Tools.apk)  [**⬇ Download (.ipa)**](https://github.com/jobellet/ADHDtools/releases/latest/download/ADHD-Tools.ipa) |
+| *Keine Installation nötig* | *System-Tray & Benachrichtigungen* | *Menüleiste & Wecker* | *Klingelt auch bei gesperrtem Bildschirm*  *Wecker auch bei gesperrtem Bildschirm — gratis Sideload* |
+| Anklicken und planen | Setup ausführen | In Programme ziehen | Antippen und installieren  Download, dann mit SideStore installieren (gratis Apple-ID) |
 
 > **Alle Versionen sind 100 % kostenlos und quelloffen.** Deine Daten bleiben komplett offline auf deinem Gerät, mit optionaler privater Google Drive / Kalender Synchronisierung.
 
@@ -51,6 +51,7 @@ Ist 17:00 schon belegt (zum Beispiel durch deine Abendroutine), rutscht die Aufg
 *   **Routinen:** Schritte mit Zeit, einer nach dem anderen. Jede Routine reserviert ihre Zeit (Schritte + Puffer); überlappende Routinen lassen sich nicht speichern.
 *   **Schnell erfassen (Neu):** eine Aufgabe in normalen Worten tippen oder sprechen. Funktioniert offline; besser mit [KI](docs/ai-providers.md), wenn eingerichtet.
 *   **Gemeinsamer Planer:** ein Plan für Aufgaben, Routinen und Kalendertermine, sortiert nach Wichtigkeit × Dringlichkeit, ohne Doppelbuchung.
+*   **Alarme, die du steuerst:** für jede Aufgabe, jeden Termin, jede Routine: Minuten vorher, am Anfang, am Ende oder nie, mit Ruhezeit in der Nacht. Dein KI-Assistent kann sie auch einstellen.
 
 **Weitere Werkzeuge**
 
@@ -62,7 +63,7 @@ Ist 17:00 schon belegt (zum Beispiel durch deine Abendroutine), rutscht die Aufg
 
 **Passt sich deiner Einrichtung an**
 
-Die App zeigt nur die Optionen, die du nutzt. Zum Beispiel wird der `.ics`-Import ausgeblendet, sobald Google Kalender verbunden ist, und KI-Knöpfe sind ohne KI-Anbieter ausgeblendet. *Einstellungen → General → Alle Optionen zeigen* zeigt wieder alles.
+Die App zeigt nur die Optionen, die du nutzt. Zum Beispiel wird der `.ics`-Import ausgeblendet, sobald Google Kalender verbunden ist, und KI-Knöpfe sind ohne KI-Anbieter ausgeblendet. *Einstellungen → Weitere Einstellungen → Anzeige und Routinen → Alle Optionen zeigen* zeigt wieder alles.
 
 ## 🖥️ Desktop-App (optional)
 
@@ -102,6 +103,8 @@ npm run android:build
 ```
 
 Die App liegt dann in `dist-android/ADHD-Tools.apk`. Einrichtung, Installation auf dem Handy und Updates: [Android-Anleitung](docs/android.md) (auf Englisch).
+
+Die iPhone/iPad-App klingelt wie ein Wecker, wenn eine Aufgabe, ein Routineschritt oder ein Termin beginnt oder endet, **auch bei gesperrtem Bildschirm oder geschlossener App**, und bleibt bei Google angemeldet: [**ADHD-Tools.ipa**](https://github.com/jobellet/ADHDtools/releases/latest/download/ADHD-Tools.ipa) laden und mit SideStore, AltStore oder Sideloadly installieren (gratis Apple-ID, ohne Mac) — alle 7 Tage automatisch neu signiert, schlimmstenfalls ein Tipp auf **Alle aktualisieren**. Anleitung: [docs/ios.md](docs/ios.md) (auf Englisch). Auf einem Mac: `npm ci && npm run ios:build` erzeugt `dist-ios/ADHD-Tools.ipa`.
 
 ## 🤖 Sprich mit deinem KI-Assistenten über deinen Tag (MCP)
 

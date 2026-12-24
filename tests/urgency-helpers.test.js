@@ -102,13 +102,12 @@ describe('Urgency Helpers', () => {
     const plus15m = UrgencyHelpers.resolveRelativeTimestamp('+15m');
     const expected15m = new Date(now);
     expected15m.setMinutes(expected15m.getMinutes() + 15);
-    // Might occasionally fail around minute boundaries, but usually fine for simple assert check.
-    assert.ok(plus15m.startsWith(expected15m.toISOString().slice(0, 15)));
+    assert.ok(Math.abs(Date.parse(plus15m) - expected15m.getTime()) < 5000);
 
     const plus2h = UrgencyHelpers.resolveRelativeTimestamp('+2h');
     const expected2h = new Date(now);
     expected2h.setHours(expected2h.getHours() + 2);
-    assert.ok(plus2h.startsWith(expected2h.toISOString().slice(0, 15)));
+    assert.ok(Math.abs(Date.parse(plus2h) - expected2h.getTime()) < 5000);
 
     // Regular strings should just be returned as is
     assert.strictEqual(UrgencyHelpers.resolveRelativeTimestamp('2023-11-01T12:00'), '2023-11-01T12:00');

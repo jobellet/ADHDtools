@@ -37,15 +37,12 @@
     let renderedKey = '';
     let lastMode = null;
     let miniPlayerUpdate = null;
-    let lastSlotKey = null;
-    let lastDoingSlot = null;
     let suppressAlarmUntil = 0;
-    let lastAlarmedKey = null;
+    let armedAlarms = []; // the coming rings (core/alarms.js), soonest first
 
     function registerUserAction() {
       suppressAlarmUntil = Date.now() + 5000;
       window.AttentionService?.stopAlarm?.();
-      lastDoingSlot = null;
     }
 
     const t = (key, vars) => (window.I18n ? window.I18n.t(key, vars) : key);
@@ -306,7 +303,7 @@
         return;
       }
 
-      if (task?.isCalendarEvent) {
+      if (task?.isCalendarEvent || task?.source === 'calendar') {
         window.CalendarTool?.deleteEvent?.(id);
         if (id) window.TaskStore?.deleteTasks?.([id]);
         window.DataManager?.showNotification?.(t('now.event.deleted', { name }));
@@ -649,6 +646,13 @@
       return t('due.on', { when: fmtDate(due) });
     }
 
+    function markDone(task) {
+      if (!task?.hash && !task?.id) return;
+      window.TaskStore?.markComplete?.(task.hash || task.id);
+      window.DataManager?.showNotification?.(t('now.toast.done', { name: taskName(task) }));
+      refreshAll();
+    }
+
     function deleteTasks(tasks) {
       if (!tasks.length || !window.TaskStore?.deleteTasks) return;
       const removed = window.TaskStore.deleteTasks(tasks.map(task => task.hash));
@@ -679,15 +683,27 @@
       const pending = (window.TaskStore?.getPendingTasks?.() || [])
         .filter(task => (!user || task.user === user) && !isAppointment(task));
       const overdue = window.TaskStore?.getOverdueTasks?.(now, user) || [];
+      const unscheduled = pending.filter(task => !task.plannerDate || task.autoPinned);
       const withDeadline = pending
         // A fixed appointment's time is not a deadline to plan for, unless it is overdue.
         .filter(task => task.deadline && (overdue.includes(task)
           || !(task.plannerDate && (task.isFixed || task.deadline.slice(0, 16) === task.plannerDate.slice(0, 16)))))
         .sort((a, b) => new Date(a.deadline) - new Date(b.deadline));
-      const big = pending
-        .filter(task => !withDeadline.includes(task) && (task.needsBreakdown || Number(task.durationMinutes) > BIG_TASK_MINUTES));
-      const all = [...withDeadline, ...big];
-      const items = all.slice(0, 10);
+      const stack = [
+        ...withDeadline,
+        ...unscheduled.filter(task => !withDeadline.includes(task)),
+        ...pending.filter(task => !withDeadline.includes(task) && !unscheduled.includes(task) && (task.needsBreakdown || Number(task.durationMinutes) > BIG_TASK_MINUTES)),
+      ];
+      stack.sort((a, b) => {
+        const da = a.deadline ? new Date(a.deadline).getTime() : Infinity;
+        const db = b.deadline ? new Date(b.deadline).getTime() : Infinity;
+        const ta = Number.isNaN(da) ? Infinity : da;
+        const tb = Number.isNaN(db) ? Infinity : db;
+        if (ta !== tb) return ta - tb;
+        return (Number(b.importance ?? 5) * Number(b.urgency ?? 5)) - (Number(a.importance ?? 5) * Number(a.urgency ?? 5));
+      });
+      const all = stack;
+      const items = all.slice(0, 15);
 
       // Open on large screens; on phones it starts closed. The user's choice sticks.
       const wasOpen = box.querySelector('details')?.open;
@@ -732,6 +748,28 @@
       items.forEach(task => {
         const li = document.createElement('li');
         li.className = `plan-deadline-item${overdue.includes(task) ? ' overdue' : ''}`;
+        li.draggable = true;
+        li.dataset.taskId = task.hash || task.id || '';
+        li.addEventListener('dragstart', e => {
+          li.classList.add('dragging');
+          const startRect = li.getBoundingClientRect();
+          if (e.dataTransfer) {
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/plain', task.hash || task.id || '');
+          }
+          window.__draggingStackTask = {
+            id: task.hash || task.id,
+            task,
+            startY: e.clientY || startRect.top,
+            startX: e.clientX || startRect.left,
+          };
+          window.dispatchEvent(new CustomEvent('stackDragStart', { detail: window.__draggingStackTask }));
+        });
+        li.addEventListener('dragend', () => {
+          li.classList.remove('dragging');
+          window.dispatchEvent(new CustomEvent('stackDragEnd', { detail: window.__draggingStackTask }));
+          window.__draggingStackTask = null;
+        });
         const info = document.createElement('div');
         info.className = 'plan-deadline-info';
         const name = document.createElement('span');
@@ -764,6 +802,25 @@
         list.appendChild(li);
       });
       details.appendChild(list);
+      const dropZone = document.createElement('div');
+      dropZone.id = 'plan-breakdown-dropzone';
+      dropZone.className = 'plan-breakdown-dropzone';
+      dropZone.innerHTML = `<i class="fas fa-project-diagram"></i> <span>${t('plan.dropBreakdown')}</span>`;
+      dropZone.addEventListener('dragover', e => {
+        e.preventDefault();
+        dropZone.classList.add('drag-over');
+      });
+      dropZone.addEventListener('dragleave', () => {
+        dropZone.classList.remove('drag-over');
+      });
+      dropZone.addEventListener('drop', e => {
+        e.preventDefault();
+        dropZone.classList.remove('drag-over', 'visible');
+        const taskId = e.dataTransfer?.getData('text/plain') || window.__draggingStackTask?.id;
+        const droppedTask = window.__draggingStackTask?.task || (taskId && window.TaskStore?.getTaskByHash?.(taskId));
+        if (droppedTask) sendToBreakdown(droppedTask);
+      });
+      details.appendChild(dropZone);
       if (all.length > items.length) {
         const more = document.createElement('p');
         more.className = 'plan-deadlines-more';
@@ -781,7 +838,8 @@
 
       if (state.current) pinIfFlexible(state.current);
       maybeAutoStartRoutine();
-      syncNativeAlarms(new Date());
+      ringDueAlarms();
+      armAlarms(new Date());
 
       const key = [
         state.mode,
@@ -801,52 +859,6 @@
       }
       tick();
 
-      const slotKey = state.current ? state.current.task.hash : (state.next ? state.next.task.hash : null);
-      const isSuppressed = Date.now() < suppressAlarmUntil;
-      if (lastSlotKey && slotKey !== lastSlotKey && !isSuppressed) {
-        if (state.mode === 'doing' && state.current) {
-          const startingSlot = state.current;
-          const nowMs = Date.now();
-          const startMs = startingSlot.startTime ? new Date(startingSlot.startTime).getTime() : nowMs;
-          const isJustStarting = Math.abs(nowMs - startMs) < 2 * 60 * 1000;
-          const alarmKey = `start:${startingSlot.task.hash}`;
-          if (isJustStarting && lastAlarmedKey !== alarmKey) {
-            lastAlarmedKey = alarmKey;
-            window.AttentionService?.triggerTaskAlarm?.({
-              task: startingSlot.task,
-              actionType: 'start',
-              title: t('now.alarm.startTitle'),
-              body: taskName(startingSlot.task),
-              onStart: () => {
-                window.switchTool?.('home');
-              },
-              onSnooze: (mins) => snoozeTask(startingSlot, mins),
-            });
-          }
-        } else if (state.mode === 'break' || state.mode === 'free') {
-          if (lastDoingSlot?.task && !lastDoingSlot.task.completed) {
-            const finishedSlot = lastDoingSlot;
-            const nowMs = Date.now();
-            const endMs = finishedSlot.endTime ? new Date(finishedSlot.endTime).getTime() : nowMs;
-            const reachedEnd = (nowMs >= endMs - 15000);
-            const alarmKey = `finish:${finishedSlot.task.hash}`;
-            if (reachedEnd && lastAlarmedKey !== alarmKey) {
-              lastAlarmedKey = alarmKey;
-              window.AttentionService?.triggerTaskAlarm?.({
-                task: finishedSlot.task,
-                actionType: 'finish',
-                title: t('now.alarm.title'),
-                body: taskName(finishedSlot.task),
-                onDone: () => completeTask(finishedSlot),
-                onSnooze: (mins) => snoozeTask(finishedSlot, mins),
-              });
-            }
-          }
-        }
-      }
-      lastSlotKey = slotKey;
-      lastDoingSlot = (state.mode === 'doing' && state.current) ? state.current : null;
-
       if (state.mode !== lastMode) {
         if (lastMode === 'doing') {
           window.AttentionService?.releaseWakeLock?.('now');
@@ -857,33 +869,64 @@
       }
     }
 
-    // Hand the coming alarms to the native app, which rings them even when this page sleeps:
-    // today's schedule, then tomorrow's fixed items (routines, events, tasks with a time).
-    function syncNativeAlarms(now) {
+    // The rings to come: today's schedule, then tomorrow's fixed items (routines, events, tasks with
+    // a time). What rings, when and how loud is decided by each item's `alarm` setting, the defaults
+    // and the quiet hours (core/alarms.js). The phone apps get the same list: they ring by themselves
+    // while this page sleeps.
+    function armAlarms(now) {
       const scheduler = window.UnifiedScheduler;
-      if (!window.AttentionService?.isNative?.() || !window.NowState?.alarmPlan || !scheduler) return;
-      let slots = [];
+      const alarms = window.TaskAlarms;
+      if (!alarms || !scheduler) return;
       try {
-        slots = scheduler.getTodaySchedule(now);
-        const tomorrow = new Date(now);
-        tomorrow.setDate(tomorrow.getDate() + 1);
-        tomorrow.setHours(0, 0, 0, 0);
-        const atMinute = minutes => new Date(tomorrow.getTime() + minutes * 60000);
-        scheduler.getBusyBlocks(scheduler.localDateString(tomorrow)).forEach(block => slots.push({
-          task: { hash: `${block.kind}:${block.id}`, name: block.name },
-          startTime: atMinute(block.start),
-          endTime: atMinute(block.end),
-        }));
+        const slots = scheduler.getTodaySchedule(now);
+        const tomorrow = scheduler.localDateString(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
+        slots.push(...alarms.slotsFromBlocks(scheduler.getBusyBlocks(tomorrow), tomorrow));
+        armedAlarms = alarms.planAlarms({ slots, now, config: window.ConfigManager?.getConfig?.() || {} });
       } catch (err) {
-        console.warn('Now view: alarms for the native app unavailable', err);
+        console.warn('Now view: alarms unavailable', err);
         return;
       }
-      window.AttentionService.scheduleAlarms(window.NowState.alarmPlan({ slots, now }).map(alarm => ({
+      window.AttentionService?.scheduleAlarms?.(armedAlarms.map(alarm => ({
         id: alarm.id,
         at: alarm.at,
-        title: t(alarm.kind === 'start' ? 'now.alarm.startTitle' : 'now.alarm.title'),
-        body: taskName(alarm.slot.task),
+        ...alarmText(alarm),
+        ...(alarm.style ? { style: alarm.style } : {}),
       })));
+    }
+
+    function alarmText(alarm) {
+      const name = alarm.name.replace(/\[(FIX|FLEX)\]\s*/gi, '').trim();
+      if (alarm.kind === 'before') return { title: t('now.alarm.soonTitle'), body: t('now.alarm.soonMessage', { name, min: alarm.minutes }) };
+      return { title: t(alarm.kind === 'start' ? 'now.alarm.startTitle' : 'now.alarm.title'), body: name };
+    }
+
+    // Ring what is due now. Only one alarm window can be open: a start wins, the others are notifications.
+    function ringDueAlarms() {
+      const now = Date.now();
+      const due = armedAlarms.filter(alarm => alarm.at <= now);
+      if (!due.length) return;
+      armedAlarms = armedAlarms.filter(alarm => alarm.at > now);
+      if (now < suppressAlarmUntil) return; // the user is acting on it right now
+      const rank = { start: 0, end: 1, before: 2 };
+      due.filter(alarm => now - alarm.at < 2 * 60 * 1000) // missed while the computer slept: too late to ring
+        .sort((a, b) => rank[a.kind] - rank[b.kind])
+        .forEach((alarm, i) => {
+          const { slot } = alarm;
+          const text = alarmText(alarm);
+          if (i > 0) {
+            window.AttentionService?.notify?.(text.title, text.body, { sound: 'none', tag: alarm.id });
+            return;
+          }
+          window.AttentionService?.triggerTaskAlarm?.({
+            task: { ...slot.task, name: alarm.name },
+            actionType: { start: 'start', end: 'finish', before: 'before' }[alarm.kind],
+            ...text,
+            style: alarm.style,
+            ...(alarm.kind === 'start' ? { onStart: () => window.switchTool?.('home') } : {}),
+            ...(alarm.kind === 'end' ? { onDone: () => completeTask(slot) } : {}),
+            ...(alarm.kind === 'before' ? {} : { onSnooze: mins => snoozeTask(slot, mins) }),
+          });
+        });
     }
 
     function maybeAutoStartRoutine() {
@@ -942,7 +985,10 @@
     setInterval(() => {
       tickCount += 1;
       if (tickCount % 20 === 0) computeState();
-      else tick();
+      else {
+        ringDueAlarms();
+        tick();
+      }
     }, 1000);
 
     const recompute = () => {
@@ -959,6 +1005,28 @@
       if (!document.hidden) recompute();
     });
     window.addEventListener('toolChanged', tick);
+    window.addEventListener('userAction', registerUserAction);
+    window.addEventListener('taskCaptured', registerUserAction);
+
+    document.addEventListener('dragover', e => {
+      if (!window.__draggingStackTask) return;
+      const dz = document.getElementById('plan-breakdown-dropzone');
+      if (!dz) return;
+      const dy = e.clientY - (window.__draggingStackTask.startY || 0);
+      const dx = Math.abs(e.clientX - (window.__draggingStackTask.startX || 0));
+      if (dy > 20 || (dy > 0 && dy >= dx)) {
+        dz.classList.add('visible');
+      }
+    });
+    window.addEventListener('stackDragStart', () => {
+      registerUserAction();
+      const dz = document.getElementById('plan-breakdown-dropzone');
+      if (dz) dz.classList.add('visible');
+    });
+    window.addEventListener('stackDragEnd', () => {
+      const dz = document.getElementById('plan-breakdown-dropzone');
+      if (dz) dz.classList.remove('visible', 'drag-over');
+    });
 
     if (window.UnifiedScheduler) recompute();
     else window.addEventListener('schedulerReady', recompute, { once: true });

@@ -22,6 +22,8 @@
     <link rel="stylesheet" href="features/routine/routine.css">
     <link rel="stylesheet" href="features/settings/settings.css">
     <link rel="stylesheet" href="features/thoughts/thoughts.css">
+    <link rel="stylesheet" href="features/calendar/calendar.css">
+    <link rel="stylesheet" href="features/alarms/alarms.css">
     <link rel="stylesheet" href="features/sync/sync.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
 
@@ -36,6 +38,8 @@
     <script src="features/settings/strings.js" defer></script>
     <script src="features/assistant/strings.js" defer></script>
     <script src="features/thoughts/strings.js" defer></script>
+    <script src="features/calendar/strings.js" defer></script>
+    <script src="features/alarms/strings.js" defer></script>
     <script src="features/sync/strings.js" defer></script>
     <script src="services/data-manager.js" defer></script>
     <script src="services/google-auth.js" defer></script>
@@ -50,8 +54,10 @@
     <script src="features/settings/ai-settings.js" defer></script>
     <script src="features/settings/settings.js" defer></script>
     <script src="features/pomodoro/pomodoro.js" defer></script>
+    <script src="features/alarms/alarm-picker.js" defer></script>
 
     <!-- 2. Core data layer (ES modules) and the planner, which imports them -->
+    <script type="module" src="core/alarms.js"></script>
     <script type="module" src="core/duration-learning.js"></script>
     <script type="module" src="core/urgency-helpers.js"></script>
     <script type="module" src="core/task-model.js"></script>
@@ -72,6 +78,7 @@
     <script src="features/routine/routine.js" defer></script>
     <script src="services/credentials-sync.js" defer></script>
     <script src="features/assistant/assistant-inbox.js" defer></script>
+    <script src="features/alarms/alarm-settings.js" defer></script>
     <script src="features/thoughts/thoughts.js" defer></script>
     <script src="features/sync/sync-button.js" defer></script>
 </head>
@@ -90,6 +97,7 @@
                 <li><button type="button" class="app-tab hamburger-menu" aria-label="More tools" aria-expanded="false" aria-controls="more-menu"><i class="fas fa-th-large"></i><span data-i18n="tab-more">More</span></button></li>
             </ul>
             <button type="button" id="quick-thoughts-header-btn" class="quick-thoughts-trigger" data-go-tool="thoughts" aria-label="Quick Thoughts" title="Quick Thoughts"><i class="fas fa-lightbulb"></i> <span data-i18n="quick-thoughts-btn">Thoughts</span></button>
+            <button type="button" id="local-ai-header-btn" class="local-ai-trigger hidden" aria-label="Local AI" title="Local AI"><i class="fas fa-microchip"></i> <span data-i18n="local-ai-btn">Local AI</span><span id="local-ai-header-dot" class="local-ai-dot"></span></button>
             <button type="button" id="sync-status-btn" class="sync-status-btn" data-state="off" hidden><i class="fas fa-cloud" aria-hidden="true"></i><span class="sync-status-dot" aria-hidden="true"></span></button>
             <span id="current-time-display" class="app-clock" aria-hidden="true"></span>
         </div>
@@ -147,6 +155,20 @@
             <p class="quick-capture-hint" data-i18n="capture.hint">Say when (“at 5pm”, “tomorrow”), how long (“for 20 min”) and how important (“!7”). No time = the app fits it into a free slot.</p>
             <p id="quick-capture-status" class="quick-capture-status" aria-live="polite"></p>
             <div class="capture-thoughts-promo"><button type="button" class="btn btn-secondary btn-compact" data-go-tool="thoughts"><i class="fas fa-lightbulb"></i> <span data-i18n="thoughts-quick-link">Quick Thoughts</span></button></div>
+        </div>
+    </div>
+
+    <!-- One-time notice: voice alerts are on by default (features/calendar). Small bubble; tap to open. -->
+    <div id="voice-welcome-notice" class="voice-welcome-notice hidden">
+        <button type="button" id="voice-notice-toggle" class="voice-notice-bubble" aria-expanded="false" aria-controls="voice-notice-panel"
+            title="Voice alerts are on" data-i18n-title="calendar.voiceNoticeTitle"><span aria-hidden="true">🔊</span><span class="voice-notice-label" data-i18n="calendar.voiceNoticeTitle">Voice alerts are on</span></button>
+        <div id="voice-notice-panel" class="voice-notice-panel" role="status" hidden>
+            <p class="voice-welcome-title" data-i18n="calendar.voiceNoticeTitle">Voice alerts are on</p>
+            <p class="voice-welcome-text" data-i18n="calendar.voiceNoticeText">Calendar events are read aloud 5 minutes before and when they start. You can change this in Settings.</p>
+            <div class="voice-welcome-actions">
+                <button type="button" id="voice-disable-btn" class="btn btn-secondary btn-compact" data-i18n="calendar.voiceNoticeOff">Turn off</button>
+                <button type="button" id="voice-keep-btn" class="btn btn-primary btn-compact" data-i18n="calendar.voiceNoticeOk">OK</button>
+            </div>
         </div>
     </div>
 
@@ -298,6 +320,8 @@
                                 </label>
                             </div>
 
+                            <div id="event-alarm"></div>
+
                             <div id="event-conflict" class="event-conflict" role="alert" hidden></div>
 
                             <details class="event-more">
@@ -427,7 +451,7 @@
                                 <li>On the left sidebar, select the calendar you want to share.</li>
                                 <li>Scroll down to <strong>Integrate calendar</strong>.</li>
                                 <li>Copy the <strong>Secret address in iCal format</strong>.</li>
-                                <li>Paste this URL into <strong>Settings → Calendar file / link import (.ics) → ICS URL</strong>
+                                <li>Paste this URL into <strong>Settings → More settings → Calendar file / link import (.ics) → ICS URL</strong>
                                     and click <strong>Load</strong>.</li>
                             </ol>
                             <div class="guide-note">
@@ -447,7 +471,7 @@
                                     details").</li>
                                 <li>Click <strong>Publish</strong>.</li>
                                 <li>Copy the <strong>ICS</strong> link.</li>
-                                <li>Paste this URL into <strong>Settings → Calendar file / link import (.ics) → ICS URL</strong>
+                                <li>Paste this URL into <strong>Settings → More settings → Calendar file / link import (.ics) → ICS URL</strong>
                                     and click <strong>Load</strong>.</li>
                             </ol>
                         </div>
@@ -460,7 +484,7 @@
                                 <li>Check <strong>Public Calendar</strong>.</li>
                                 <li>Copy the link provided.</li>
                                 <li>Replace <code>webcal://</code> with <code>https://</code> in the URL.</li>
-                                <li>Paste this URL into <strong>Settings → Calendar file / link import (.ics) → ICS URL</strong>
+                                <li>Paste this URL into <strong>Settings → More settings → Calendar file / link import (.ics) → ICS URL</strong>
                                     and click <strong>Load</strong>.</li>
                             </ol>
                         </div>
@@ -627,187 +651,74 @@
             <!-- Settings Section -->
             <section id="settings" class="tool-section">
                 <h2 data-i18n="settings-heading">Settings</h2>
-                <p data-i18n="settings-text">Centralize key parameters for calendars, tasks, and future experiments.</p>
-
                 <form id="settings-form" class="settings-form">
+                    <!-- Five sections; anything rarely used goes under "More settings" (features/settings/AGENTS.md). -->
                     <div class="settings-grid">
                         <div class="settings-panel">
                             <details class="settings-toggle">
-                                <summary>General</summary>
+                                <summary><i class="fas fa-sun"></i> <span data-i18n="settings.panel.day">My day</span></summary>
                                 <div class="settings-content">
                                     <div class="setting-group">
-                                        <label for="setting-day-start">Start of day</label>
+                                        <label for="setting-day-start" data-i18n="settings.dayStart">Start of day</label>
                                         <input type="time" id="setting-day-start" name="dayStart" value="00:00">
                                     </div>
                                     <div class="setting-group">
-                                        <label for="setting-day-end">End of day</label>
+                                        <label for="setting-day-end" data-i18n="settings.dayEnd">End of day</label>
                                         <input type="time" id="setting-day-end" name="dayEnd" value="22:00">
                                     </div>
                                     <div class="setting-group">
-                                        <label for="setting-routine-buffer" data-i18n="settings.routineBuffer">Routine buffer (% added to booked time)</label>
-                                        <input type="number" id="setting-routine-buffer" name="routineBufferPercent" min="0" max="100" step="5" value="10">
-                                    </div>
-                                    <div class="setting-group checkbox-group">
-                                        <input type="checkbox" id="setting-planner-show-routine-tasks" name="plannerShowRoutineTasks" checked>
-                                        <label for="setting-planner-show-routine-tasks" data-i18n="settings.plannerShowRoutineTasks">Show routine steps in day view on weekdays (Mon–Fri)</label>
+                                        <label for="setting-default-task-minutes" data-i18n="settings.defaultMinutes">Default estimated duration (minutes)</label>
+                                        <input type="number" id="setting-default-task-minutes" name="defaultTaskMinutes" min="5"
+                                            max="240" value="25">
                                     </div>
                                     <div class="setting-group">
                                         <label for="setting-task-buffer" data-i18n="settings.taskBuffer">Pause between tasks (minutes)</label>
                                         <input type="number" id="setting-task-buffer" name="bufferDurationMinutes" min="0" max="60" step="1" value="5">
                                     </div>
                                     <div class="setting-group">
+                                        <label for="setting-routine-buffer" data-i18n="settings.routineBuffer">Routine buffer (% added to booked time)</label>
+                                        <input type="number" id="setting-routine-buffer" name="routineBufferPercent" min="0" max="100" step="5" value="10">
+                                    </div>
+                                    <div class="setting-group">
                                         <label for="setting-break-window" data-i18n="settings.breakWindow">Show the “next task” countdown when it starts within (minutes)</label>
                                         <input type="number" id="setting-break-window" name="breakWindowMinutes" min="0" max="120" step="5" value="15">
                                     </div>
+                                </div>
+                            </details>
+                        </div>
+
+                        <div class="settings-panel">
+                            <details class="settings-toggle">
+                                <summary><i class="fas fa-bell"></i> <span data-i18n="alarm.panel">Alarms</span></summary>
+                                <div class="settings-content">
+                                    <p class="alarm-hint" data-i18n="alarm.hint">What rings by default. You can change it for each task, event and routine.</p>
+                                    <div id="alarm-defaults"></div>
                                     <div class="setting-group checkbox-group">
-                                        <input type="checkbox" id="setting-context-autoswitch" name="contextAutoSwitch">
-                                        <label for="setting-context-autoswitch" data-i18n="settings.autoStart">Start the routine player by itself when a routine’s time begins</label>
+                                        <input type="checkbox" id="setting-quiet-enabled">
+                                        <label for="setting-quiet-enabled" data-i18n="alarm.quiet">Quiet hours: nothing rings</label>
                                     </div>
-                                    <div class="setting-group checkbox-group">
-                                        <input type="checkbox" id="setting-desktop-notifications" name="desktopNotifications">
-                                        <label for="setting-desktop-notifications" data-i18n="settings.desktopNotifications">Desktop / Background Notifications</label>
+                                    <div class="setting-group quiet-hours-times">
+                                        <label for="setting-quiet-from" data-i18n="alarm.quietFrom">From</label>
+                                        <input type="time" id="setting-quiet-from" value="22:00">
+                                        <label for="setting-quiet-to" data-i18n="alarm.quietTo">to</label>
+                                        <input type="time" id="setting-quiet-to" value="07:00">
                                     </div>
                                     <div class="setting-group">
-                                        <label for="setting-notification-style" data-i18n="settings.notificationStyle">Alarm & notification style</label>
+                                        <label for="setting-notification-style" data-i18n="settings.notificationStyle">Usual sound</label>
                                         <select id="setting-notification-style" name="notificationStyle">
                                             <option value="intrusive" data-i18n="settings.notificationStyle.intrusive">Intrusive: bring to front + repeating alarm (Recommended)</option>
                                             <option value="standard" data-i18n="settings.notificationStyle.standard">Standard: system notification + single beep</option>
                                             <option value="subtle" data-i18n="settings.notificationStyle.subtle">Subtle: visual notification only</option>
                                         </select>
                                     </div>
+                                    <div class="setting-group checkbox-group">
+                                        <input type="checkbox" id="setting-desktop-notifications" name="desktopNotifications">
+                                        <label for="setting-desktop-notifications" data-i18n="settings.desktopNotifications">Alarms and notifications on</label>
+                                    </div>
                                     <div class="setting-group">
                                         <button type="button" id="setting-enable-notifications-btn" class="btn btn-secondary btn-sm" data-i18n="settings.testNotification">Enable / Test Notification</button>
                                         <span id="setting-notification-status" class="setting-status-inline"></span>
                                     </div>
-                                    <div class="setting-group checkbox-group">
-                                        <input type="checkbox" id="setting-keep-screen-awake" name="keepScreenAwake">
-                                        <label for="setting-keep-screen-awake" data-i18n="settings.keepScreenAwake">Keep Screen Awake During Timers</label>
-                                    </div>
-                                    <div class="setting-group checkbox-group">
-                                        <input type="checkbox" id="setting-title-countdown" name="titleBarCountdown">
-                                        <label for="setting-title-countdown" data-i18n="settings.titleBarCountdown">Show Live Countdown in Tab Title / Tray</label>
-                                    </div>
-                                    <div class="setting-group checkbox-group">
-                                        <input type="checkbox" id="setting-show-all-options" name="showAllOptions">
-                                        <label for="setting-show-all-options" data-i18n="settings.showAll">Show all options (also the ones your setup does not need)</label>
-                                    </div>
-                                </div>
-                            </details>
-                        </div>
-
-                        <div class="settings-panel">
-                            <details class="settings-toggle">
-                                <summary>Calendar</summary>
-                                <div class="settings-content">
-                                    <div class="setting-group checkbox-group">
-                                        <input type="checkbox" id="setting-include-calendar" name="includeCalendarInSchedule" checked>
-                                        <label for="setting-include-calendar" data-i18n="settings.calBlock">Calendar events block time in the plan</label>
-                                    </div>
-                                    <div class="setting-group" data-cap-hide="gcal">
-                                        <label for="setting-ics-refresh">ICS refresh interval (seconds)</label>
-                                        <input type="number" id="setting-ics-refresh" name="icsRefreshSeconds" min="10" step="5"
-                                            value="30">
-                                    </div>
-                                    <div class="setting-group">
-                                        <label for="setting-fixed-tag">Default tag for fixed events</label>
-                                        <input type="text" id="setting-fixed-tag" name="fixedTag" value="[FIX]">
-                                    </div>
-                                    <div class="setting-group">
-                                        <label for="setting-flexible-tag">Default tag for flexible events</label>
-                                        <input type="text" id="setting-flexible-tag" name="flexibleTag" value="[FLEX]">
-                                    </div>
-                                </div>
-                            </details>
-                        </div>
-
-                        <div class="settings-panel">
-                            <details class="settings-toggle">
-                                <summary>Tasks</summary>
-                                <div class="settings-content">
-                                    <div class="setting-group">
-                                        <label for="setting-default-task-minutes">Default estimated duration (minutes)</label>
-                                        <input type="number" id="setting-default-task-minutes" name="defaultTaskMinutes" min="5"
-                                            max="240" value="25">
-                                    </div>
-                                </div>
-                            </details>
-                        </div>
-
-                        <!-- Pomodoro Settings Panel -->
-                        <div class="settings-panel">
-                            <details class="settings-toggle">
-                                <summary>Pomodoro</summary>
-                                <div class="settings-content">
-                                    <div class="setting-group">
-                                        <label for="focus-duration">Focus Duration (minutes)</label>
-                                        <input type="number" id="focus-duration" min="1" max="60" value="25">
-                                    </div>
-                                    <div class="setting-group">
-                                        <label for="short-break-duration">Short Break Duration (minutes)</label>
-                                        <input type="number" id="short-break-duration" min="1" max="30" value="5">
-                                    </div>
-                                    <div class="setting-group">
-                                        <label for="long-break-duration">Long Break Duration (minutes)</label>
-                                        <input type="number" id="long-break-duration" min="1" max="60" value="15">
-                                    </div>
-                                    <div class="setting-group">
-                                        <label for="sessions-before-long-break">Sessions Before Long Break</label>
-                                        <input type="number" id="sessions-before-long-break" min="1" max="10" value="4">
-                                    </div>
-                                    <div class="setting-group">
-                                        <label for="audio-notification">Audio Notification</label>
-                                        <select id="audio-notification">
-                                            <option value="bell">Bell (Service Bell)</option>
-                                            <option value="chime">Chime (Wind Chimes)</option>
-                                            <option value="digital">Digital (Beep)</option>
-                                            <option value="none">None (No Sound)</option>
-                                        </select>
-                                        <button id="test-sound" class="btn btn-secondary" type="button">Test Sound</button>
-                                    </div>
-                                    <button id="save-settings" class="btn">Save Pomodoro Settings</button>
-                                </div>
-                            </details>
-                        </div>
-
-                        <!-- Focus Mode Settings Panel -->
-                        <div class="settings-panel">
-                            <details class="settings-toggle">
-                                <summary>Focus Mode</summary>
-                                <div class="settings-content">
-                                    <div class="setting-group">
-                                        <label for="focus-duration-setting">Default Focus Session (minutes)</label>
-                                        <input type="number" id="focus-duration-setting" min="5" max="240" value="25">
-                                    </div>
-                                    <div class="setting-group">
-                                        <label for="focus-background">Default Background</label>
-                                        <select id="focus-background">
-                                            <option value="solid">Solid Color</option>
-                                            <option value="gradient">Gradient</option>
-                                            <option value="nature">Nature</option>
-                                            <option value="minimal">Minimal</option>
-                                        </select>
-                                    </div>
-                                    <div class="setting-group">
-                                        <label for="focus-sound">Default Background Sound</label>
-                                        <select id="focus-sound">
-                                            <option value="none">None</option>
-                                            <option value="white-noise">White Noise</option>
-                                            <option value="pink-noise">Pink Noise</option>
-                                            <option value="rain">Rain</option>
-                                            <option value="cafe">Cafe Ambience</option>
-                                            <option value="forest">Forest</option>
-                                        </select>
-                                        <!-- Preview Sound button removed to streamline Focus Mode settings -->
-                                    </div>
-                                </div>
-                            </details>
-                        </div>
-
-                        <!-- Calendar Notifications & Google Calendar Panel -->
-                        <div class="settings-panel">
-                            <details class="settings-toggle">
-                                <summary>Calendar Notifications &amp; Google Sync</summary>
-                                <div class="settings-content">
                                     <div class="voice-options">
                                         <label class="checkbox-label">
                                             <input type="checkbox" id="calendar-voice-enable">
@@ -815,8 +726,20 @@
                                         </label>
                                         <div class="voice-early-input">
                                             <span data-i18n="calendar-voice-early-label">Minutes early:</span>
-                                            <input type="number" id="calendar-voice-early" value="0" min="0">
+                                            <input type="number" id="calendar-voice-early" value="5" min="0">
                                         </div>
+                                    </div>
+                                </div>
+                            </details>
+                        </div>
+
+                        <div class="settings-panel">
+                            <details class="settings-toggle">
+                                <summary><i class="fas fa-calendar-check"></i> <span data-i18n="settings.panel.google">Google Calendar &amp; Drive</span></summary>
+                                <div class="settings-content">
+                                    <div class="setting-group checkbox-group">
+                                        <input type="checkbox" id="setting-include-calendar" name="includeCalendarInSchedule" checked>
+                                        <label for="setting-include-calendar" data-i18n="settings.calBlock">Calendar events block time in the plan</label>
                                     </div>
                                     <div id="gcal-settings-container"></div>
                                     <div id="gcal-sync-container"></div>
@@ -824,75 +747,188 @@
                             </details>
                         </div>
 
-                        <!-- Tasks Overview Panel -->
                         <div class="settings-panel">
                             <details class="settings-toggle">
-                                <summary>Tasks Overview</summary>
-                                <div class="settings-content">
-                                    <div class="tasks-table-container">
-                                        <table id="settings-task-table">
-                                            <thead>
-                                                <tr>
-                                                    <th>Task</th>
-                                                    <th>Priority</th>
-                                                    <th>Category</th>
-                                                    <th>Importance</th>
-                                                    <th>Urgency</th>
-                                                    <th>Depends On</th>
-                                                    <th>Planner Date</th>
-                                                    <th>Actions</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody></tbody>
-                                        </table>
-                                    </div>
-                                </div>
-                            </details>
-                        </div>
-
-                        <!-- API / AI Settings Panel -->
-                        <div class="settings-panel">
-                            <details class="settings-toggle">
-                                <summary>AI Assistance (optional — any provider)</summary>
+                                <summary><i class="fas fa-robot"></i> <span data-i18n="settings.panel.ai">AI assistant (optional)</span></summary>
                                 <div class="settings-content">
                                     <div id="api-settings"></div>
                                 </div>
                             </details>
                         </div>
 
-                        <!-- Calendar Imports Panel (offline / ICS users; tucked away once Google Calendar is connected) -->
-                        <div class="settings-panel" data-cap-hide="gcal">
+                        <div class="settings-panel">
                             <details class="settings-toggle">
-                                <summary data-i18n="settings.icsImport">Calendar file / link import (.ics)</summary>
+                                <summary><i class="fas fa-ellipsis-h"></i> <span data-i18n="settings.panel.more">More settings</span></summary>
                                 <div class="settings-content">
-                                    <div class="setting-group">
-                                        <button id="import-ics-btn" class="btn btn-secondary" type="button">
-                                            <i class="fas fa-file-import"></i> Import .ics File
-                                        </button>
-                                        <input type="file" id="ics-file-input" accept=".ics" style="display:none">
+                                    <div class="settings-panel">
+                                        <details class="settings-toggle">
+                                            <summary><span data-i18n="settings.panel.display">Display and routines</span></summary>
+                                            <div class="settings-content">
+                                                <div class="setting-group checkbox-group">
+                                                    <input type="checkbox" id="setting-planner-show-routine-tasks" name="plannerShowRoutineTasks" checked>
+                                                    <label for="setting-planner-show-routine-tasks" data-i18n="settings.plannerShowRoutineTasks">Show routine steps in day view on weekdays (Mon–Fri)</label>
+                                                </div>
+                                                <div class="setting-group checkbox-group">
+                                                    <input type="checkbox" id="setting-context-autoswitch" name="contextAutoSwitch">
+                                                    <label for="setting-context-autoswitch" data-i18n="settings.autoStart">Start the routine player by itself when a routine’s time begins</label>
+                                                </div>
+                                                <div class="setting-group checkbox-group">
+                                                    <input type="checkbox" id="setting-keep-screen-awake" name="keepScreenAwake">
+                                                    <label for="setting-keep-screen-awake" data-i18n="settings.keepScreenAwake">Keep Screen Awake During Timers</label>
+                                                </div>
+                                                <div class="setting-group checkbox-group">
+                                                    <input type="checkbox" id="setting-title-countdown" name="titleBarCountdown">
+                                                    <label for="setting-title-countdown" data-i18n="settings.titleBarCountdown">Show Live Countdown in Tab Title / Tray</label>
+                                                </div>
+                                                <div class="setting-group checkbox-group">
+                                                    <input type="checkbox" id="setting-show-all-options" name="showAllOptions">
+                                                    <label for="setting-show-all-options" data-i18n="settings.showAll">Show all options (also the ones your setup does not need)</label>
+                                                </div>
+                                            </div>
+                                        </details>
                                     </div>
-                                    <div class="setting-group">
-                                        <label for="ics-url">ICS URL</label>
-                                        <input type="url" id="ics-url" placeholder="Paste ics URL…">
-                                        <button id="load-ics-url-btn" class="btn btn-secondary" type="button">Load</button>
+                                    <div class="settings-panel">
+                                        <details class="settings-toggle">
+                                            <summary><span data-i18n="settings.panel.pomodoro">Pomodoro</span></summary>
+                                            <div class="settings-content">
+                                                <div class="setting-group">
+                                                    <label for="focus-duration">Focus Duration (minutes)</label>
+                                                    <input type="number" id="focus-duration" min="1" max="60" value="25">
+                                                </div>
+                                                <div class="setting-group">
+                                                    <label for="short-break-duration">Short Break Duration (minutes)</label>
+                                                    <input type="number" id="short-break-duration" min="1" max="30" value="5">
+                                                </div>
+                                                <div class="setting-group">
+                                                    <label for="long-break-duration">Long Break Duration (minutes)</label>
+                                                    <input type="number" id="long-break-duration" min="1" max="60" value="15">
+                                                </div>
+                                                <div class="setting-group">
+                                                    <label for="sessions-before-long-break">Sessions Before Long Break</label>
+                                                    <input type="number" id="sessions-before-long-break" min="1" max="10" value="4">
+                                                </div>
+                                                <div class="setting-group">
+                                                    <label for="audio-notification">Audio Notification</label>
+                                                    <select id="audio-notification">
+                                                        <option value="bell">Bell (Service Bell)</option>
+                                                        <option value="chime">Chime (Wind Chimes)</option>
+                                                        <option value="digital">Digital (Beep)</option>
+                                                        <option value="none">None (No Sound)</option>
+                                                    </select>
+                                                    <button id="test-sound" class="btn btn-secondary" type="button">Test Sound</button>
+                                                </div>
+                                                <button id="save-settings" class="btn">Save Pomodoro Settings</button>
+                                            </div>
+                                        </details>
                                     </div>
-                                </div>
-                            </details>
-                        </div>
-
-                        <!-- Credentials Sync Panel -->
-                        <div class="settings-panel settings-panel--full">
-                            <details class="settings-toggle">
-                                <summary><i class="fas fa-shield-alt"></i> Credentials Sync (cross-device)</summary>
-                                <div class="settings-content">
-                                    <div id="credentials-sync-container"></div>
+                                    <div class="settings-panel">
+                                        <details class="settings-toggle">
+                                            <summary><span data-i18n="settings.panel.focus">Focus Mode</span></summary>
+                                            <div class="settings-content">
+                                                <div class="setting-group">
+                                                    <label for="focus-duration-setting">Default Focus Session (minutes)</label>
+                                                    <input type="number" id="focus-duration-setting" min="5" max="240" value="25">
+                                                </div>
+                                                <div class="setting-group">
+                                                    <label for="focus-background">Default Background</label>
+                                                    <select id="focus-background">
+                                                        <option value="solid">Solid Color</option>
+                                                        <option value="gradient">Gradient</option>
+                                                        <option value="nature">Nature</option>
+                                                        <option value="minimal">Minimal</option>
+                                                    </select>
+                                                </div>
+                                                <div class="setting-group">
+                                                    <label for="focus-sound">Default Background Sound</label>
+                                                    <select id="focus-sound">
+                                                        <option value="none">None</option>
+                                                        <option value="white-noise">White Noise</option>
+                                                        <option value="pink-noise">Pink Noise</option>
+                                                        <option value="rain">Rain</option>
+                                                        <option value="cafe">Cafe Ambience</option>
+                                                        <option value="forest">Forest</option>
+                                                    </select>
+                                                    <!-- Preview Sound button removed to streamline Focus Mode settings -->
+                                                </div>
+                                            </div>
+                                        </details>
+                                    </div>
+                                    <div class="settings-panel">
+                                        <details class="settings-toggle">
+                                            <summary><span data-i18n="settings.panel.tags">Tags</span></summary>
+                                            <div class="settings-content">
+                                                <div class="setting-group">
+                                                    <label for="setting-fixed-tag" data-i18n="settings.fixedTag">Default tag for fixed events</label>
+                                                    <input type="text" id="setting-fixed-tag" name="fixedTag" value="[FIX]">
+                                                </div>
+                                                <div class="setting-group">
+                                                    <label for="setting-flexible-tag" data-i18n="settings.flexibleTag">Default tag for flexible events</label>
+                                                    <input type="text" id="setting-flexible-tag" name="flexibleTag" value="[FLEX]">
+                                                </div>
+                                            </div>
+                                        </details>
+                                    </div>
+                                    <div class="settings-panel">
+                                        <details class="settings-toggle">
+                                            <summary><span data-i18n="settings.panel.tasks">All tasks (table)</span></summary>
+                                            <div class="settings-content">
+                                                <div class="tasks-table-container">
+                                                    <table id="settings-task-table">
+                                                        <thead>
+                                                            <tr>
+                                                                <th>Task</th>
+                                                                <th>Priority</th>
+                                                                <th>Category</th>
+                                                                <th>Importance</th>
+                                                                <th>Urgency</th>
+                                                                <th>Depends On</th>
+                                                                <th>Planner Date</th>
+                                                                <th>Actions</th>
+                                                            </tr>
+                                                        </thead>
+                                                        <tbody></tbody>
+                                                    </table>
+                                                </div>
+                                            </div>
+                                        </details>
+                                    </div>
+                                    <div class="settings-panel">
+                                        <details class="settings-toggle">
+                                            <summary><span data-i18n="settings.panel.credentials">Credentials file (save and load on any device)</span></summary>
+                                            <div class="settings-content">
+                                                <div id="credentials-sync-container"></div>
+                                            </div>
+                                        </details>
+                                    </div>
+                                    <div class="settings-panel" data-cap-hide="gcal">
+                                        <details class="settings-toggle">
+                                            <summary><span data-i18n="settings.icsImport">Calendar file / link import (.ics)</span></summary>
+                                            <div class="settings-content">
+                                                <div class="setting-group">
+                                                    <button id="import-ics-btn" class="btn btn-secondary" type="button">
+                                                        <i class="fas fa-file-import"></i> Import .ics File
+                                                    </button>
+                                                    <input type="file" id="ics-file-input" accept=".ics" style="display:none">
+                                                </div>
+                                                <div class="setting-group">
+                                                    <label for="ics-url">ICS URL</label>
+                                                    <input type="url" id="ics-url" placeholder="Paste ics URL…">
+                                                    <button id="load-ics-url-btn" class="btn btn-secondary" type="button">Load</button>
+                                                </div>
+                                                <div class="setting-group">
+                                                    <label for="setting-ics-refresh">ICS refresh interval (seconds)</label>
+                                                    <input type="number" id="setting-ics-refresh" name="icsRefreshSeconds" min="10" step="5"
+                                                        value="30">
+                                                </div>
+                                            </div>
+                                        </details>
+                                    </div>
                                 </div>
                             </details>
                         </div>
                     </div>
 
                     <div class="settings-actions">
-                        <button type="submit" class="btn btn-primary"><i class="fas fa-save"></i> Save Settings</button>
                         <span id="settings-status" class="settings-status" aria-live="polite"></span>
                     </div>
                 </form>
@@ -1186,9 +1222,14 @@
                             <label><input type="checkbox" value="0"> Sun</label>
                         </div>
                     </div>
+                    <div class="setting-group" id="routine-edit-modal-alarm"></div>
                     <div class="setting-group checkbox-group">
                         <input type="checkbox" id="routine-edit-modal-show-tasks" checked>
                         <label for="routine-edit-modal-show-tasks" data-i18n="routine.showTasksInDayView">Show steps in day view on selected days</label>
+                    </div>
+                    <div class="setting-group checkbox-group">
+                        <input type="checkbox" id="routine-edit-modal-sync-calendar">
+                        <label for="routine-edit-modal-sync-calendar" data-i18n="routine.syncToCalendar">Pre-fill calendar events (next 7 days)</label>
                     </div>
                     <div class="setting-group">
                         <label data-i18n="routine-tasks-label">Tasks</label>
@@ -1200,6 +1241,7 @@
                     </div>
                 </div>
                 <div class="routine-editor-tools">
+                    <button type="button" id="routine-fill-calendar-btn" class="btn btn-outline btn-sm"><i class="fas fa-calendar-plus"></i> <span data-i18n="routine.fillCalendarBtn">Fill calendar</span></button>
                     <button type="button" id="setting-export-routine-btn" class="btn btn-outline btn-sm" title="Export steps to CSV"><i class="fas fa-file-export"></i> Export CSV</button>
                     <button type="button" id="setting-import-routine-btn" class="btn btn-outline btn-sm" title="Import steps from CSV"><i class="fas fa-file-import"></i> Import CSV</button>
                     <input type="file" id="setting-import-routine-file" accept=".csv" hidden>

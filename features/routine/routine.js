@@ -76,7 +76,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const routineEditModalStartTime = document.getElementById('routine-edit-modal-start-time');
     const routineEditModalWeekdays = document.getElementById('routine-edit-modal-weekdays');
     const routineEditModalShowTasks = document.getElementById('routine-edit-modal-show-tasks');
+    const routineEditModalSyncCalendar = document.getElementById('routine-edit-modal-sync-calendar');
+    const routineAlarmHost = document.getElementById('routine-edit-modal-alarm');
+    const routineAlarmPicker = routineAlarmHost && window.AlarmPicker
+        ? window.AlarmPicker.mount(routineAlarmHost, { label: 'alarm.label', getKind: () => 'routine' })
+        : null;
     const routineEditModalTasksList = document.getElementById('routine-edit-modal-tasks-list');
+    const routineFillCalendarBtn = document.getElementById('routine-fill-calendar-btn');
     const routinePickerModal = document.getElementById('routine-picker-modal');
     const routinePickerModalBackdrop = document.getElementById('routine-picker-modal-backdrop');
     const routinePickerModalCloseBtn = document.getElementById('routine-picker-modal-close');
@@ -320,31 +326,45 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function loadRoutines() {
         const storedRoutines = localStorage.getItem(ROUTINE_STORAGE_KEY);
+        let parsed = [];
         if (storedRoutines) {
             try {
-                routines = JSON.parse(storedRoutines);
-                if (!Array.isArray(routines)) routines = [];
+                parsed = JSON.parse(storedRoutines);
+                if (!Array.isArray(parsed)) parsed = [];
             } catch (e) {
                 console.error("Error parsing routines from localStorage:", e);
-                routines = [];
+                parsed = [];
             }
-        } else {
-            routines = [];
         }
 
-        // Migrate data structure if needed
-        routines.forEach(routine => {
-            if (!routine.id) routine.id = generateId();
-            if (!Array.isArray(routine.tasks)) routine.tasks = [];
-            if (!Array.isArray(routine.weekDays)) routine.weekDays = [0, 1, 2, 3, 4, 5, 6]; // Default to all days if missing
-
-            routine.totalDuration = 0;
-            routine.tasks.forEach(task => {
-                if (!task.id) task.id = generateId();
-                task.duration = parseInt(task.duration, 10) || 0;
-                routine.totalDuration += task.duration;
+        const beforeJson = JSON.stringify(parsed);
+        if (window.RoutineEvents?.migrateRoutinesList) {
+            routines = window.RoutineEvents.migrateRoutinesList(parsed);
+        } else {
+            routines = parsed.filter(Boolean);
+            routines.forEach(routine => {
+                if (!routine.id) routine.id = generateId();
+                if (!Array.isArray(routine.tasks)) routine.tasks = [];
+                if (!Array.isArray(routine.weekDays)) routine.weekDays = [0, 1, 2, 3, 4, 5, 6];
+                routine.totalDuration = 0;
+                routine.tasks.forEach(task => {
+                    if (!task.id) task.id = generateId();
+                    task.duration = parseInt(task.duration, 10) || 0;
+                    task.durationMinutes = task.duration;
+                    task.text = task.text || task.name;
+                    task.isFixed = true;
+                    task.isEvent = true;
+                    routine.totalDuration += task.duration;
+                });
+                routine.schemaVersion = 2;
             });
-        });
+        }
+        // Persist upgraded v2 format quietly without bumping updatedAt, so older Drive backups stay clean.
+        if (storedRoutines && JSON.stringify(routines) !== beforeJson) {
+            try {
+                localStorage.setItem(ROUTINE_STORAGE_KEY, JSON.stringify(routines));
+            } catch { /* ignore storage errors during passive migration */ }
+        }
     }
 
 
@@ -355,18 +375,30 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
+        const id = generateId();
+        const tasks = template.tasks.map((t, idx) => (window.RoutineEvents?.normalizeRoutineStep
+            ? window.RoutineEvents.normalizeRoutineStep({ id: generateId(), ...t }, { id }, idx)
+            : {
+                id: generateId(),
+                name: t.name,
+                text: t.name,
+                duration: t.duration,
+                durationMinutes: t.duration,
+                isFixed: true,
+                isEvent: true,
+                startAt: null,
+            }));
         const newRoutine = {
-            id: generateId(),
+            id,
             name: template.name,
             startTime: template.startTime,
             weekDays: [...template.weekDays],
-            tasks: template.tasks.map(t => ({
-                id: generateId(),
-                name: t.name,
-                duration: t.duration,
-                startAt: null
-            })),
-            totalDuration: template.tasks.reduce((sum, t) => sum + (t.duration || 0), 0)
+            tasks,
+            totalDuration: tasks.reduce((sum, t) => sum + (t.duration || 0), 0),
+            showTasksInDayView: true,
+            syncToCalendar: false,
+            schemaVersion: 2,
+            updatedAt: new Date().toISOString(),
         };
 
         routines.push(newRoutine);
@@ -497,6 +529,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         if (routineEditModalSaveBtn) routineEditModalSaveBtn.addEventListener('click', saveRoutineFromModal);
+        if (routineFillCalendarBtn) routineFillCalendarBtn.addEventListener('click', handleFillCalendarClick);
         if (routineEditModalDeleteBtn) routineEditModalDeleteBtn.addEventListener('click', deleteSelectedRoutine);
         if (routineEditModalAddTaskBtn) routineEditModalAddTaskBtn.addEventListener('click', () => addTaskRow(routineEditModalTasksList));
 
@@ -1048,6 +1081,11 @@ USER INSTRUCTION:
         if (routineEditModalShowTasks) {
             routineEditModalShowTasks.checked = routine.showTasksInDayView !== false;
         }
+        if (routineEditModalSyncCalendar) {
+            routineEditModalSyncCalendar.checked = Boolean(routine.syncToCalendar);
+        }
+        routineAlarmPicker?.refresh();
+        routineAlarmPicker?.set(routine.alarm);
         if (routineAiInput) {
             routineAiInput.value = '';
         }
@@ -1089,6 +1127,7 @@ USER INSTRUCTION:
             selectedDays.push(parseInt(cb.value));
         });
         const showTasksInDayView = routineEditModalShowTasks ? routineEditModalShowTasks.checked : true;
+        const syncToCalendar = routineEditModalSyncCalendar ? routineEditModalSyncCalendar.checked : Boolean(routine.syncToCalendar);
         const draft = {
             ...routine,
             name,
@@ -1096,6 +1135,8 @@ USER INSTRUCTION:
             weekDays: selectedDays,
             tasks: collectTaskRows(routineEditModalTasksList),
             showTasksInDayView,
+            syncToCalendar,
+            alarm: routineAlarmPicker ? routineAlarmPicker.get() : (routine.alarm || null),
         };
 
         // Routines book their time (+ buffer): two routines can't share it.
@@ -1109,14 +1150,88 @@ USER INSTRUCTION:
 
         Object.assign(routine, draft);
         routine.totalDuration = routine.tasks.reduce((sum, t) => sum + t.duration, 0);
+        routine.updatedAt = new Date().toISOString();
 
         saveRoutines();
         updateSettingsRoutineSelect();
         closeRoutineEditModal();
         notify('Routine saved!');
+        if (routine.syncToCalendar) {
+            fillRoutineCalendar(routine, { days: 7, interactive: false });
+        }
 
         const best = findBestRoutineForNow();
         showReadyToStart(best);
+    }
+
+    async function fillRoutineCalendar(routine, { days = 7, fromDate, interactive = false } = {}) {
+        if (!routine?.id) return null;
+        if (window.GoogleCalendarSync?.syncRoutineEvents) {
+            return window.GoogleCalendarSync.syncRoutineEvents(routine, { days, fromDate, interactive });
+        }
+        const planner = window.RoutineEvents;
+        if (!planner?.planRoutineMaterialization) return null;
+        let existingEvents = [];
+        let deletedIds = [];
+        try { existingEvents = JSON.parse(localStorage.getItem('adhd-calendar-events') || '[]') || []; } catch { existingEvents = []; }
+        try { deletedIds = JSON.parse(localStorage.getItem('adhd-deleted-tasks') || '[]') || []; } catch { deletedIds = []; }
+        const plan = planner.planRoutineMaterialization(routine, { fromDate, days, existingEvents, deletedIds });
+        plan.toCreate.forEach(ev => window.CalendarTool?.addEvent?.(ev));
+        plan.toUpdate.forEach(({ next }) => window.CalendarTool?.updateEvent?.(next.id, { ...next, localOverride: false }));
+        plan.toDelete.forEach(ev => window.CalendarTool?.deleteEvent?.(ev.id, { tombstone: false }));
+        if (plan.toCreate.length || plan.toUpdate.length || plan.toDelete.length) {
+            window.EventBus?.dispatchEvent(new Event('dataChanged'));
+            window.dispatchEvent(new Event('scheduleNeedsRefresh'));
+        }
+        return {
+            created: plan.toCreate.length,
+            updated: plan.toUpdate.length,
+            deleted: plan.toDelete.length,
+            skippedOverrides: plan.skippedOverrides.length,
+            syncedToGoogle: 0,
+        };
+    }
+
+    async function handleFillCalendarClick() {
+        if (!selectedRoutineId) return;
+        const routine = routines.find(r => r.id === selectedRoutineId);
+        if (!routine) return;
+        const name = routineEditModalName.value.trim() || routine.name || 'Routine';
+        const selectedDays = [];
+        routineEditModalWeekdays.querySelectorAll('input:checked').forEach(cb => selectedDays.push(parseInt(cb.value, 10)));
+        const steps = collectTaskRows(routineEditModalTasksList);
+        if (!routineEditModalStartTime.value || !selectedDays.length || !steps.length) {
+            notify(tr('routine.fillEmpty'), 'error');
+            return;
+        }
+        const draft = {
+            ...routine,
+            name,
+            startTime: routineEditModalStartTime.value,
+            weekDays: selectedDays,
+            tasks: steps,
+            showTasksInDayView: routineEditModalShowTasks ? routineEditModalShowTasks.checked : true,
+            alarm: routineAlarmPicker ? routineAlarmPicker.get() : (routine.alarm || null),
+            syncToCalendar: true,
+        };
+        const conflicts = window.UnifiedScheduler?.findRoutineConflicts?.(draft, routines, getBufferPercent()) || [];
+        if (conflicts.length) {
+            const booked = window.UnifiedScheduler.routineBookedMinutes(draft, getBufferPercent());
+            notify(tr('routine.overlap', { name, start: draft.startTime, min: booked, other: conflicts[0].name, otherStart: conflicts[0].startTime }), 'error');
+            return;
+        }
+        Object.assign(routine, draft);
+        routine.totalDuration = routine.tasks.reduce((sum, t) => sum + t.duration, 0);
+        routine.updatedAt = new Date().toISOString();
+        if (routineEditModalSyncCalendar) routineEditModalSyncCalendar.checked = true;
+        saveRoutines();
+        updateSettingsRoutineSelect();
+        const res = await fillRoutineCalendar(routine, { days: 7, interactive: Boolean(window.GoogleCalendarSync?.isConnected?.()) });
+        if (res) {
+            const count = res.created + res.updated;
+            const key = res.syncedToGoogle > 0 ? 'routine.filledGcalNotify' : 'routine.filledNotify';
+            notify(tr(key, { n: count }), 'success');
+        }
     }
 
     function deleteSelectedRoutine() {
@@ -1184,6 +1299,7 @@ USER INSTRUCTION:
     function appendTaskRow(listEl, task) {
         const div = document.createElement('div');
         div.className = 'routine-task-item';
+        div.dataset.stepId = task?.id || generateId();
 
         const handle = document.createElement('button');
         handle.type = 'button';
@@ -1243,7 +1359,21 @@ USER INSTRUCTION:
             div.remove();
         });
 
-        details.append(durationLabel, moveBtn('fa-arrow-up', tr('routine.moveUp'), -1), moveBtn('fa-arrow-down', tr('routine.moveDown'), 1), removeBtn);
+        const locationInput = document.createElement('input');
+        locationInput.type = 'text';
+        locationInput.className = 'task-location';
+        locationInput.value = task?.location || '';
+        locationInput.placeholder = tr('routine.stepLocation');
+        locationInput.setAttribute('aria-label', tr('routine.stepLocation'));
+
+        const notesInput = document.createElement('input');
+        notesInput.type = 'text';
+        notesInput.className = 'task-notes';
+        notesInput.value = task?.notes || '';
+        notesInput.placeholder = tr('routine.stepNotes');
+        notesInput.setAttribute('aria-label', tr('routine.stepNotes'));
+
+        details.append(durationLabel, locationInput, notesInput, moveBtn('fa-arrow-up', tr('routine.moveUp'), -1), moveBtn('fa-arrow-down', tr('routine.moveDown'), 1), removeBtn);
 
         // Tapping the step (its name) opens it; other steps close.
         nameInput.addEventListener('focus', () => setStepOpen(div, true));
@@ -1322,16 +1452,19 @@ USER INSTRUCTION:
 
     function collectTaskRows(listEl) {
         const tasks = [];
-        listEl.querySelectorAll('.routine-task-item').forEach(div => {
+        listEl.querySelectorAll('.routine-task-item').forEach((div, idx) => {
             const name = div.querySelector('.task-name').value.trim();
-            const duration = parseInt(div.querySelector('.task-duration').value) || 5;
+            const duration = Math.max(1, parseInt(div.querySelector('.task-duration').value, 10) || 5);
+            const location = (div.querySelector('.task-location')?.value || '').trim();
+            const notes = (div.querySelector('.task-notes')?.value || '').trim();
+            const stepId = div.dataset.stepId || generateId();
             if (name) {
-                tasks.push({
-                    id: generateId(),
-                    name: name,
-                    duration: duration,
-                    startAt: null
-                });
+                const base = { id: stepId, name, duration, location, notes, startAt: null };
+                if (window.RoutineEvents?.normalizeRoutineStep) {
+                    tasks.push(window.RoutineEvents.normalizeRoutineStep(base, { id: selectedRoutineId }, idx));
+                } else {
+                    tasks.push({ ...base, text: name, durationMinutes: duration, importance: 5, urgency: 5, isFixed: true, isEvent: true });
+                }
             }
         });
         return tasks;
@@ -2157,19 +2290,33 @@ USER INSTRUCTION:
             window.dispatchEvent(new CustomEvent('routinesChanged'));
             window.dispatchEvent(new CustomEvent('scheduleNeedsRefresh'));
         },
+        fillCalendar: (routineId, opts = {}) => {
+            loadRoutines();
+            const r = routines.find(x => x && String(x.id) === String(routineId));
+            return r ? fillRoutineCalendar(r, opts) : null;
+        },
+        reload: reloadRoutinesAndActive,
     };
+
+    function autoFillSyncedRoutines() {
+        routines.filter(r => r && r.syncToCalendar).forEach(r => {
+            fillRoutineCalendar(r, { days: 7, interactive: false });
+        });
+    }
 
     // Keep in sync when another tab or a sync pulls new routines.
     window.addEventListener('languageChanged', () => updateSettingsRoutineSelect());
-    const reloadRoutinesAndActive = () => {
+    function reloadRoutinesAndActive() {
         loadRoutines();
         updateSettingsRoutineSelect();
         syncActiveRoutineFromStorage();
         if (!activeRoutine) {
             showReadyToStart(findBestRoutineForNow());
         }
+        autoFillSyncedRoutines();
     };
     window.addEventListener('cloudSyncApplied', reloadRoutinesAndActive);
+    setTimeout(autoFillSyncedRoutines, 3000);
     window.addEventListener('storage', (e) => {
         if (!e.key || e.key === ROUTINE_STORAGE_KEY || e.key === ROUTINE_RUNS_KEY) {
             reloadRoutinesAndActive();

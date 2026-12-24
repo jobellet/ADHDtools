@@ -1,4 +1,5 @@
 // sync-merge.js — pure merge logic for syncing a Drive backup with local data.
+import { migrateRoutine } from './routine-events.js';
 // Three conflict levels, from most common to rarest:
 //   1. identical items        → skipped silently
 //   2. same id, both changed  → most recent updatedAt wins automatically
@@ -8,7 +9,7 @@
 export const STORAGE_LOG_KEY = 'adhd-storage-log';
 // Deleted task ids ({ id, deletedAt }), written by TaskStore.deleteTasks.
 export const DELETED_TASKS_KEY = 'adhd-deleted-tasks';
-const TASK_KEYS = new Set(['adhd-unified-tasks']);
+const TASK_KEYS = new Set(['adhd-unified-tasks', 'adhd-calendar-events']);
 // Synced calendar events deleted at their source ({ id: calendarInstanceId, deletedAt }),
 // written by features/calendar when Google no longer returns them.
 export const REMOVED_EVENTS_KEY = 'adhd-calendar-removed';
@@ -24,10 +25,10 @@ const DEVICE_LOCAL_KEYS = new Set([
 // habits, rewards): when one device edited or deleted items more recently, its key timestamp wins cleanly.
 const WHOLE_COLLECTION_ARRAY_KEYS = new Set([
   'adhd-breakdown-tasks',
-  'adhd-tool-routines',
   'adhd-habits',
   'adhd-rewards',
 ]);
+const ROUTINE_KEY = 'adhd-tool-routines';
 
 function parseList(value) {
   if (Array.isArray(value)) return value;
@@ -51,9 +52,32 @@ function parseObject(value) {
   }
 }
 
-// A task deleted on either device stays deleted after the merge.
+// A task or calendar event deleted on either device stays deleted after the merge.
 function isDeleted(item, deletedIds) {
-  return Boolean(item && typeof item === 'object' && (deletedIds.has(item.id) || deletedIds.has(item.hash)));
+  if (!item || typeof item !== 'object') return false;
+  // One occurrence of a repeating Google event (id "…_20261109T090000Z") shares its uid with the
+  // whole series: deleting one must not delete the others.
+  const inSeries = /_\d{8}(T\d{6}Z)?$/.test(item.gcalEventId || '');
+  const uid = inSeries ? null : item.uid;
+  const calendarUid = inSeries ? null : item.calendarUid;
+  return [
+    item.id,
+    item.hash,
+    uid,
+    calendarUid,
+    item.calendarInstanceId,
+    item.gcalEventId,
+    item.calendarInstanceId ? `cal:${item.calendarInstanceId}` : null,
+    calendarUid ? `cal:${calendarUid}` : null,
+    uid ? `cal:${uid}` : null,
+    item.id ? `cal:${item.id}` : null,
+    item.gcalEventId ? `cal:${item.gcalEventId}` : null,
+    item.routineId && item.routineStepId && item.routineDate ? `rstep:${item.routineId}:${item.routineStepId}:${item.routineDate}` : null,
+  ].some(tok => tok && deletedIds.has(tok));
+}
+
+function isRoutineDeleted(routine, deletedIds) {
+  return Boolean(routine && routine.id && deletedIds.has(`routine:${routine.id}`));
 }
 
 // A calendar event removed at its source stays removed, unless the source changed it again later
@@ -137,12 +161,23 @@ function itemIdentity(key, item) {
 function isSameCalendarEvent(a, b) {
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
   if (a.calendarInstanceId && b.calendarInstanceId && a.calendarInstanceId === b.calendarInstanceId) return true;
+  if (a.gcalEventId && b.gcalEventId && a.gcalEventId === b.gcalEventId) {
+    const startA = (a.instanceStart || a.start || '').slice(0, 16);
+    const startB = (b.instanceStart || b.start || '').slice(0, 16);
+    if (!startA || !startB || startA === startB) return true;
+  }
   const uidA = a.calendarUid || a.uid;
   const uidB = b.calendarUid || b.uid;
   if (uidA && uidB && uidA === uidB) {
-    const startA = a.instanceStart || a.start || '';
-    const startB = b.instanceStart || b.start || '';
+    const startA = (a.instanceStart || a.start || '').slice(0, 16);
+    const startB = (b.instanceStart || b.start || '').slice(0, 16);
     if (!startA || !startB || startA === startB) return true;
+  }
+  if (a.routineId && b.routineId && a.routineStepId && b.routineStepId && a.routineDate && b.routineDate
+    && String(a.routineId) === String(b.routineId)
+    && String(a.routineStepId) === String(b.routineStepId)
+    && a.routineDate === b.routineDate) {
+    return true;
   }
   const idA = a.id || a.hash;
   const idB = b.id || b.hash;
@@ -182,6 +217,10 @@ function deduplicateCalendarEvents(list) {
 export function mergeArrayKey(key, importedVal, existingVal, context = {}) {
   const existingKeyTs = parseTs(context.storageLog?.[key]);
   const importedKeyTs = parseTs(context.importedStorageLog?.[key]);
+  if (key === ROUTINE_KEY) {
+    existingVal = (existingVal || []).map((r, i) => migrateRoutine(r, i));
+    importedVal = (importedVal || []).map((r, i) => migrateRoutine(r, i));
+  }
   const result = {
     merged: [...existingVal],
     added: 0,
@@ -437,6 +476,8 @@ export function mergeBackup(imported, existingRaw, context = {}) {
     const existingStr = existingRaw[key];
     if (TASK_KEYS.has(key) && Array.isArray(importedVal)) {
       importedVal = importedVal.filter(item => !isDeleted(item, deletedIds));
+    } else if (key === ROUTINE_KEY && Array.isArray(importedVal)) {
+      importedVal = importedVal.filter(item => !isRoutineDeleted(item, deletedIds));
     }
     if (key === CALENDAR_EVENTS_KEY && Array.isArray(importedVal)) {
       importedVal = importedVal.filter(item => !isRemovedEvent(item, removedEventsAt));
@@ -461,6 +502,10 @@ export function mergeBackup(imported, existingRaw, context = {}) {
         // Tasks deleted on the other device are removed here too.
         const before = merged.merged.length;
         merged.merged = merged.merged.filter(item => !isDeleted(item, deletedIds));
+        if (merged.merged.length !== before) merged.updated += 1;
+      } else if (key === ROUTINE_KEY) {
+        const before = merged.merged.length;
+        merged.merged = merged.merged.filter(item => !isRoutineDeleted(item, deletedIds));
         if (merged.merged.length !== before) merged.updated += 1;
       }
       if (key === CALENDAR_EVENTS_KEY) {

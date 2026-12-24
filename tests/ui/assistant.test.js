@@ -132,3 +132,85 @@ test('assistant changes reach the planner, never on top of something else, and c
     await context.close();
   }
 });
+
+test('assistant edits routines, adds/moves calendar events without creating tasks, syncs to GCal, and supports undo', async () => {
+  const dir2 = mkdtempSync(join(tmpdir(), 'adhd-mcp-ui2-'));
+  const store2 = (await import('../../mcp/store.js')).createFileStore(dir2);
+  const seed = sampleDay(DAY);
+  const backup = { ...seed, metadata: { app: 'ADHD Tools Hub', exportedAt: NOW.toISOString() } };
+  writeFileSync(join(dir2, 'adhd-tools-hub-backup.json'), JSON.stringify(backup));
+  const call = async (name, args) => {
+    const out = await mcp.callTool(store2, name, args, NOW);
+    assert.equal(out.error, undefined, `${name}: ${out.error}`);
+    return out.result;
+  };
+  const r0 = (await call('list_routines', {})).routines[0];
+  const rChange = await call('update_routine', {
+    id: r0.id,
+    start: '06:30',
+    steps: [...r0.steps, { name: 'Medication', minutes: 10 }],
+    expectedVersion: r0.version,
+  });
+  const evAdded = await call('add_event', { name: 'Therapy', start: `${DAY}T16:00`, minutes: 45 });
+  const inbox = JSON.parse(readFileSync(join(dir2, 'adhd-tools-assistant-inbox.json'), 'utf8'));
+  assert.equal(inbox.ops.length, 2);
+
+  const gcalPosts = [];
+  const gcalRoute = [/^https:\/\/www\.googleapis\.com\/calendar\/v3\//, async route => {
+    const req = route.request();
+    if (req.method() === 'POST') {
+      gcalPosts.push(JSON.parse(req.postData() || '{}'));
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 'gcal-new-1', iCalUID: 'gcal-new-1@google.com' }) });
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [] }) });
+  }];
+
+  const storage = {
+    ...seed,
+    gcalClientId: 'test-client.apps.googleusercontent.com',
+    gcalConnected: 'true',
+  };
+  const drive = fakeDrive({ 'adhd-tools-assistant-inbox.json': inbox });
+  const session = {
+    'google-token:https://www.googleapis.com/auth/drive.appdata': { token: 'fake', expiresAt: NOW.getTime() + 3600_000 },
+    'google-token:https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/drive.appdata': { token: 'fake-cal', expiresAt: NOW.getTime() + 3600_000 },
+  };
+  const { page, context, errors } = await openApp(browser, server.url, {
+    device: 'desktop',
+    time: NOW.toISOString(),
+    storage,
+    session,
+    routes: [...drive.routes, gcalRoute],
+  });
+  try {
+    await until(page, () => {
+      const routines = JSON.parse(localStorage.getItem('adhd-tool-routines') || '[]');
+      const events = JSON.parse(localStorage.getItem('adhd-calendar-events') || '[]');
+      return routines[0]?.startTime === '06:30'
+        && events.some(e => e.title === 'Therapy' && e.gcalEventId === 'gcal-new-1')
+        && JSON.parse(localStorage.getItem('driveLastBackupAt') || '0') > 0;
+    });
+
+    const state = await page.evaluate(() => ({
+      routines: JSON.parse(localStorage.getItem('adhd-tool-routines') || '[]'),
+      events: JSON.parse(localStorage.getItem('adhd-calendar-events') || '[]'),
+      tasks: window.TaskStore.getAllTasks(),
+    }));
+    assert.equal(state.routines[0].tasks.length, 3);
+    assert.equal(state.routines[0].tasks[2].name, 'Medication');
+    assert.ok(state.events.some(e => e.id === evAdded.eventId && e.gcalEventId === 'gcal-new-1'));
+    assert.ok(!state.tasks.some(t => t.name === 'Therapy'), 'assistant calendar event must never become a task');
+    assert.equal(gcalPosts.length, 1);
+
+    // Undo the routine edit in the app via AssistantInbox.undoChange
+    const undoRes = await page.evaluate(id => window.AssistantInbox.undoChange(id), rChange.changeId);
+    assert.equal(undoRes.ok, true);
+    const routinesAfterUndo = await page.evaluate(() => JSON.parse(localStorage.getItem('adhd-tool-routines') || '[]'));
+    assert.equal(routinesAfterUndo[0].startTime, '07:00');
+    assert.equal(routinesAfterUndo[0].tasks.length, 2);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+    rmSync(dir2, { recursive: true, force: true });
+  }
+});

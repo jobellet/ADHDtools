@@ -25,6 +25,7 @@
       if (parsed.durationMinutes) parts.push(t('unit.min', { n: parsed.durationMinutes }));
       if (parsed.importance) parts.push(t('capture.importance', { n: parsed.importance }));
       if (parsed.isFixed) parts.push(t('capture.fixed'));
+      if (parsed.alarm && window.AlarmPicker) parts.push(`⏰ ${window.AlarmPicker.describe(parsed.alarm)}`);
       const how = t(parsed.source === 'ai' ? 'capture.byAI' : 'capture.offline');
       return parts.length ? `${parts.join(' · ')} (${how})` : `(${how})`;
     }
@@ -37,16 +38,21 @@
 
     async function captureTask(text) {
       if (!text.trim() || !window.TaskParser || !window.TaskStore) return;
+      window.dispatchEvent(new CustomEvent('userAction'));
       showCaptureStatus(t('capture.adding'));
       const parsed = await window.TaskParser.parseSmart(text);
       if (!parsed || !parsed.name) {
         showCaptureStatus(t('capture.notUnderstood'), true);
         return;
       }
+      const now = new Date();
+      const pad = n => String(n).padStart(2, '0');
+      const todayEndDeadline = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T18:00`;
+      const defaultDeadline = parsed.deadline || (!parsed.plannerDate ? todayEndDeadline : null);
       const raw = {
         name: parsed.isFixed && !/\[FIX\]/i.test(parsed.name) ? `[FIX] ${parsed.name}` : parsed.name,
         user: window.UserContext?.getActiveUser?.() || 'main',
-        deadline: parsed.deadline || null,
+        deadline: defaultDeadline,
         plannerDate: parsed.plannerDate || null,
         isFixed: parsed.isFixed || false,
         isEvent: parsed.isEvent || false,
@@ -54,9 +60,12 @@
         dependency: parsed.dependency || null,
         location: parsed.location || null,
         travelMode: parsed.travelMode || null,
+        alarm: parsed.alarm || null,
         source: 'quick-capture',
       };
       if (parsed.durationMinutes) raw.durationMinutes = parsed.durationMinutes;
+      else if (parsed.estimatedMinutes) raw.durationMinutes = parsed.estimatedMinutes;
+      else if (window.TaskParser?.estimateTypicalDuration) raw.durationMinutes = window.TaskParser.estimateTypicalDuration(parsed.name);
       if (parsed.importance) raw.importance = parsed.importance;
       if (parsed.urgency) raw.urgency = parsed.urgency;
 
@@ -85,7 +94,7 @@
 
       const task = window.TaskStore.addTask(raw);
       const shownName = task.name.replace(/\[(FIX|FLEX)\]\s*/gi, '').trim() || task.name;
-      showCaptureStatus(`${t('capture.added', { name: shownName, details: describeParsed({ ...parsed, plannerDate: raw.plannerDate }) })}${moved}`);
+      showCaptureStatus(`${t('capture.added', { name: shownName, details: describeParsed({ ...parsed, plannerDate: raw.plannerDate, deadline: raw.deadline, durationMinutes: raw.durationMinutes }) })}${moved}`);
 
       if (parsed.needsBreakdown) {
         const breakBtn = document.createElement('button');
