@@ -76,12 +76,34 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
+      # Android installs an update only when the same key signed it. Without a key, Gradle uses a debug
+      # key that is new on every runner, so such a build is never published. The key is loaded for pushes
+      # to main only: pull requests never see it. Setup: docs/android.md → "Sign the GitHub downloads".
+      - name: Load the signing key
+        id: signing
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: bash scripts/ci-android-signing.sh
       - run: ./gradlew assembleRelease
         working-directory: android
+      - name: Remove the signing key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/android-signing"
       - name: Prepare APK
         run: |
           mkdir -p dist-android
           cp android/app/build/outputs/apk/release/*.apk dist-android/ADHD-Tools.apk
+      - name: Check the APK is signed with the release key
+        if: steps.signing.outputs.ready == 'true'
+        run: |
+          certs="$("$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs dist-android/ADHD-Tools.apk)"
+          echo "$certs"
+          if grep -q 'CN=Android Debug' <<< "$certs"; then
+            echo "::error::The APK is signed with the debug key."
+            exit 1
+          fi
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         if: always()
@@ -90,7 +112,7 @@ jobs:
           path: dist-android/ADHD-Tools.apk
           if-no-files-found: ignore
       - name: Publish Latest Release APK
-        if: github.ref == 'refs/heads/main'
+        if: steps.signing.outputs.ready == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
